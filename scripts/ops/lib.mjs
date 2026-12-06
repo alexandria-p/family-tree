@@ -116,8 +116,15 @@ export async function dropbox() {
         bytes.subarray(offset),
       );
     },
-    async list() {
-      let r = await api('files/list_folder', { path: '' });
+    /** Files in a folder of the app folder ('' = the top level; sub-folders are not included). */
+    async list(folder = '') {
+      let r;
+      try {
+        r = await api('files/list_folder', { path: folder });
+      } catch (e) {
+        if (folder && /not_found/.test(e.message)) return []; // folder not created yet
+        throw e;
+      }
       const out = [...r.entries];
       while (r.has_more) {
         r = await api('files/list_folder/continue', { cursor: r.cursor });

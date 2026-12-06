@@ -2,14 +2,14 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { PEER_COLORS, type Me } from '../collab';
 import { uid } from '../model';
-import { MIN_PASSWORD, REMEMBER_KEY, supabase, toLoginEmail } from '../supabase';
+import { LOCAL_DEMO, MIN_PASSWORD, REMEMBER_KEY, supabase, toLoginEmail } from '../supabase';
 
 /**
- * Wraps the app. Without Supabase configured it renders the app straight away (browser-only mockup).
- * With Supabase: sign-in screen → (first sign-in) choose your own password → load your profile → app.
+ * Wraps the app: sign-in screen → (first sign-in) choose your own password → load your profile → app.
+ * Without Supabase configured it shows an error (never a browser-only version), except in the local demo.
  */
 export function AuthGate({ children }: { children: ReactNode }) {
-  const preview = !supabase && location.hash === '#preview-login'; // tutorial screenshot of the sign-in screen
+  const preview = LOCAL_DEMO && location.hash === '#preview-login'; // tutorial screenshot of the sign-in screen
   const [session, setSession] = useState<Session | null | undefined>(supabase ? undefined : null);
   const [ready, setReady] = useState(!supabase);
   const [tempPassword, setTempPassword] = useState('');
@@ -49,12 +49,32 @@ export function AuthGate({ children }: { children: ReactNode }) {
   }, [session]);
 
   if (preview) return <LoginScreen onSignedIn={() => {}} demo />;
-  if (!supabase) return <>{children}</>;
+  if (LOCAL_DEMO) return <>{children}</>;
+  if (!supabase)
+    return (
+      <ErrorScreen title="The family tree can't be reached">
+        This copy of the site isn't connected to the family tree's database. Contact your system administrator.
+      </ErrorScreen>
+    );
   if (session === undefined) return <div className="loading">Loading…</div>;
   if (!session) return <LoginScreen onSignedIn={setTempPassword} />;
   if (session.user.user_metadata?.must_change_password) return <ChangePasswordScreen previous={tempPassword} />;
   if (!ready) return <div className="loading">Loading…</div>;
   return <>{children}</>;
+}
+
+/** A full-page message in the sign-in card style (used when the shared tree can't be loaded). */
+export function ErrorScreen({ title, children, actions }: { title: string; children: ReactNode; actions?: ReactNode }) {
+  return (
+    <div className="auth-screen">
+      <div className="auth-card" role="alert">
+        <div className="auth-brand">🌳 Family Tree</div>
+        <h1>{title}</h1>
+        <p>{children}</p>
+        {actions && <div className="gate-actions">{actions}</div>}
+      </div>
+    </div>
+  );
 }
 
 export async function signOut() {

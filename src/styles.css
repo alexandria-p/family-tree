@@ -456,3 +456,19 @@ button.danger-solid:hover { background: #a61e1e; }
 .auth-card .check { justify-content: flex-start; font-size: 15px; }
 .auth-card .check input[type="checkbox"] { width: auto; flex: none; margin: 0; min-height: 0; }
 .auth-hint { margin-left: 26px; }
+
+/* shared tree */
+.empty-hint { background: #fffdf8; border: 1px solid var(--line, #e3d9c6); border-radius: 10px; padding: 10px 16px; margin-top: 90px; box-shadow: 0 2px 8px rgba(60, 40, 20, 0.08); }
+.offline-overlay { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(40, 30, 20, 0.25); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.offline-box { max-width: 420px; text-align: center; background: #fffdf8; border: 1px solid #e3d9c6; border-top: 5px solid #c92a2a; border-radius: 14px; padding: 26px 26px 20px; box-shadow: 0 12px 40px rgba(60, 40, 20, 0.28); }
+.offline-box .spinner { width: 40px; height: 40px; border-width: 4px; margin: 0 auto 14px; display: block; }
+.offline-box h2 { margin: 0 0 4px; font-size: 21px; color: #7a1f1f; }
+.offline-box .offline-wait { margin: 0 0 12px; font-weight: 600; color: #c92a2a; }
+.offline-box p { margin: 0; font-size: 14px; line-height: 1.45; color: #5c4a3a; }
+.spinner { flex: none; width: 22px; height: 22px; border: 3px solid #ffc9c9; border-top-color: #c92a2a; border-radius: 50%; animation: spin 0.9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation-duration: 2.5s; } }
+.local-offer { position: fixed; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 20; max-width: min(640px, calc(100vw - 24px)); background: #fffdf8; border: 1px solid #e3d9c6; border-left: 4px solid #e8590c; border-radius: 10px; padding: 12px 16px; box-shadow: 0 6px 24px rgba(60, 40, 20, 0.18); }
+.local-offer p { margin: 0 0 8px; }
+.local-offer .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.gate-actions { display: flex; gap: 8px; margin-top: 14px; }

@@ -11,7 +11,7 @@ import react from '@vitejs/plugin-react';
 const buildCsp = (supabaseUrl?: string) => {
   // The Supabase project (if configured) is the only other origin allowed: HTTPS API + WebSocket realtime.
   const sb = supabaseUrl ? new URL(supabaseUrl).origin : '';
-  const sbWs = sb.replace(/^https:/, 'wss:');
+  const sbWs = sb.replace(/^http/, 'ws'); // https → wss (and http → ws for local testing)
   return [
     "default-src 'self'",
     "script-src 'self' 'wasm-unsafe-eval'", // wasm needed by on-device OCR

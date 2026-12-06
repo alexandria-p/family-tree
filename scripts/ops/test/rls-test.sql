@@ -80,6 +80,28 @@ reset role; set role anon; select set_config('request.jwt.claim.sub', '', false)
 select pg_temp.expect(pg_temp.fails($$select * from public.people$$), 'signed-out users cannot read people');
 select pg_temp.expect(pg_temp.fails($$select * from public.trees$$), 'signed-out users cannot read trees');
 
+-- Live updates: only members can use the tree's private channel "tree:<id>" (0002_realtime.sql).
+-- Realtime authorises a join by running a select / insert with realtime.topic() set to the channel name.
+reset role;
+insert into realtime.messages (topic, extension, event, payload) values
+  ('tree:11111111-1111-1111-1111-111111111111', 'broadcast', 'm', '{}');
+select set_config('realtime.topic', 'tree:11111111-1111-1111-1111-111111111111', false);
+select pg_temp.act_as('00000000-0000-0000-0000-00000000000b');
+select pg_temp.expect((select count(*) from realtime.messages) > 0, 'editor receives live updates for their tree');
+select pg_temp.expect(not pg_temp.fails($$insert into realtime.messages (topic, extension, event) values ('tree:11111111-1111-1111-1111-111111111111', 'broadcast', 'm')$$), 'editor sends live updates');
+select pg_temp.act_as('00000000-0000-0000-0000-00000000000c');
+select pg_temp.expect((select count(*) from realtime.messages) >= 1, 'viewer receives live updates (sees others'' cursors)');
+select pg_temp.act_as('00000000-0000-0000-0000-00000000000d');
+select pg_temp.expect((select count(*) from realtime.messages) = 0, 'outsider cannot receive a tree''s live updates');
+select pg_temp.expect(pg_temp.fails($$insert into realtime.messages (topic, extension, event) values ('tree:11111111-1111-1111-1111-111111111111', 'broadcast', 'm')$$), 'outsider cannot send live updates');
+select set_config('realtime.topic', 'tree:not-a-uuid', false);
+select pg_temp.act_as('00000000-0000-0000-0000-00000000000b');
+select pg_temp.expect((select count(*) from realtime.messages) = 0, 'other channel names are refused');
+reset role; set role anon; select set_config('request.jwt.claim.sub', '', false);
+select set_config('realtime.topic', 'tree:11111111-1111-1111-1111-111111111111', false);
+select pg_temp.expect(pg_temp.fails($$select * from realtime.messages$$), 'signed-out users cannot use live updates');
+reset role;
+
 -- Owner: can't remove the last owner; can remove an editor
 select pg_temp.act_as('00000000-0000-0000-0000-00000000000a');
 select pg_temp.expect(pg_temp.fails($$delete from public.tree_members where user_id = auth.uid()$$), 'last owner cannot be removed');

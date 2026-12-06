@@ -135,7 +135,8 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     title: 'Work together',
     image: 'together.jpg',
     body: [
-      'Everyone working on the tree appears at the top right. You\'ll see their cursor as they move around the board. When they open a card, their cursor is replaced by a coloured outline with their initials on that card, and the field they\'re typing in is highlighted.',
+      'Everyone in the family shares one tree. Whoever is working on it right now appears at the top right. You\'ll see their cursor as they move around the board. When they open a card, their cursor is replaced by a coloured outline with their initials on that card, and the field they\'re typing in is highlighted.',
+      'Changes appear for everyone as they\'re made. If your internet connection drops, the screen is paused behind a "Waiting to reconnect…" notice until you\'re back online, so no change gets lost. Keep the page open; anything you\'d already changed is saved once you reconnect.',
     ],
   },
   {
@@ -155,7 +156,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     body: [
       'Click "You" at the top right to open your profile.',
       'Change the name others see, set your own initials (up to 3 letters), and pick a colour or a custom one with "+". Click Save.',
-      'Your preferences are saved in this browser and shown to everyone straight away.',
+      'Your preferences are saved to your account (so they follow you to other devices) and shown to everyone straight away.',
     ],
   },
   {
@@ -163,8 +164,9 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     title: 'Saving and backups',
     image: 'saving.jpg',
     body: [
-      'Everything saves automatically every 15 seconds, and the toolbar shows when it last saved. Click the status to save now.',
-      'Under "Advanced" at the top: "Export" downloads the whole tree, including files, as one file, and "Import" restores from that file. "Templates & backups" lists the automatic backups saved before template changes.',
+      'Your changes are saved to the shared family tree automatically every 15 seconds (and when you close the tab), and the toolbar shows when it last saved. Click the status to save now. If saving fails it says "Save failed — retrying" and keeps trying.',
+      'Under "Advanced" at the top: "Export" downloads the whole tree, including files, as one file. "Import" replaces the shared tree for everyone with an exported file (it asks first). "Templates & backups" lists the backups saved in your browser before template changes, imports and restores.',
+      'The whole tree, with every photo and document, is also backed up every night, and before every update of the site.',
     ],
   },
 ];

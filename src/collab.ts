@@ -1,16 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Person, Relationship, SectionTemplate, Tree } from './types';
 import { uid } from './model';
+import { supabase } from './supabase';
 
 /**
- * Real-time collaboration layer.
+ * Real-time collaboration layer: who's here, their cursor / open card / field, and live edits.
  *
- * MOCKUP: uses the browser's BroadcastChannel, so it syncs between tabs/windows
- * of the same browser only. Open the app in two tabs to see it working.
- *
- * PRODUCTION: swap `createTransport` for a hosted realtime service
- * (e.g. Supabase Realtime channels, Liveblocks, or a Yjs websocket provider).
- * The message shapes below map directly onto "presence" + "broadcast" features.
+ * Live site: a private Supabase Realtime channel per tree (`tree:<id>`); only members of the tree may join
+ * (policies on realtime.messages, supabase/migrations/0002_realtime.sql). Edits are sent as small "ops" the
+ * moment they happen and saved to the database by the person who made them (autosave, src/App.tsx).
+ * Local demo (development / screenshots only): the browser's BroadcastChannel, between tabs of one browser.
  */
 
 export interface Me {
@@ -39,8 +38,12 @@ export interface Peer extends Me, PresenceState {
 export type Op =
   | { type: 'person'; person: Person }
   | { type: 'person-delete'; id: string }
-  | { type: 'relationships'; relationships: Relationship[] }
+  /** Relationships added/changed (`upsert`) or removed (by id). */
+  | { type: 'rels'; upsert: Relationship[]; remove: string[] }
+  /** Local demo: the whole tree (a newcomer catching up, or an import). */
   | { type: 'tree'; tree: Tree }
+  /** Live site: the whole tree was replaced (import / restore) and saved — load it again from the database. */
+  | { type: 'reload' }
   /** Several people changed at once plus the board's section templates (template save/update). */
   | { type: 'bulk'; people: Person[]; templates: SectionTemplate[] };
 
@@ -50,20 +53,64 @@ type Message =
   | { kind: 'hello'; from: Me }
   | { kind: 'op'; from: Me; op: Op; to?: string };
 
+export type LinkStatus = 'connecting' | 'live' | 'offline';
+
 interface Transport {
-  send(m: Message): void;
+  /** false if the message couldn't be sent (not connected). */
+  send(m: Message): boolean;
   onMessage(cb: (m: Message) => void): void;
   close(): void;
 }
 
-function createTransport(room: string): Transport {
-  const ch = new BroadcastChannel(`family-tree:${room}`);
+/** Local demo only: tabs of the same browser. */
+function createLocalTransport(onStatus: (s: LinkStatus, first: boolean) => void): Transport {
+  const ch = new BroadcastChannel('family-tree:default');
+  queueMicrotask(() => onStatus('live', true));
   return {
-    send: (m) => ch.postMessage(m),
+    send: (m) => (ch.postMessage(m), true),
     onMessage: (cb) => {
       ch.onmessage = (e) => cb(e.data as Message);
     },
     close: () => ch.close(),
+  };
+}
+
+/** Live site: the tree's private Supabase Realtime channel. Reconnects by itself after a dropped connection. */
+function createSupabaseTransport(treeId: string, onStatus: (s: LinkStatus, first: boolean) => void): Transport {
+  const sb = supabase!;
+  let cb: ((m: Message) => void) | null = null;
+  let live = false;
+  let everLive = false;
+  let closed = false;
+  const ch = sb.channel(`tree:${treeId}`, { config: { private: true, broadcast: { self: false } } });
+  ch.on('broadcast', { event: 'm' }, ({ payload }) => cb?.(payload as Message));
+  void Promise.resolve(sb.realtime.setAuth())
+    .catch(() => {})
+    .then(() => {
+      if (closed) return;
+      ch.subscribe((status) => {
+        if (status === 'SUBSCRIBED') {
+          live = true;
+          onStatus('live', !everLive);
+          everLive = true;
+        } else if (!closed) {
+          live = false;
+          onStatus('offline', false);
+        }
+      });
+    });
+  return {
+    send(m) {
+      if (!live) return false;
+      void ch.send({ type: 'broadcast', event: 'm', payload: m });
+      return true;
+    },
+    onMessage: (c) => void (cb = c),
+    close() {
+      closed = true;
+      live = false;
+      void sb.removeChannel(ch);
+    },
   };
 }
 
@@ -131,8 +178,23 @@ export function saveMe(prefs: { name: string; color: string; initials?: string }
 const STALE_MS = 7000;
 const HEARTBEAT_MS = 2500;
 
-export function useCollab(me: Me | null, onOp: (op: Op) => void, getSnapshot: () => Tree | null) {
+export interface CollabOptions {
+  /** The shared tree's id (live site). Without it: local demo between tabs of this browser. */
+  treeId?: string;
+  /** Runs each time the connection is (re)established, before saying hello. `reconnect` is false the first time. */
+  onConnected?: (reconnect: boolean) => Promise<void> | void;
+  /** Live site: ops a newcomer needs from us — our edits that aren't saved to the database yet. */
+  unsavedOps?: () => Op[];
+}
+
+export function useCollab(me: Me | null, onOp: (op: Op) => void, getSnapshot: () => Tree | null, opts: CollabOptions = {}) {
   const [peers, setPeers] = useState<Record<string, Peer>>({});
+  const [status, setStatus] = useState<LinkStatus>('connecting');
+  const optsRef = useRef(opts);
+  optsRef.current = opts;
+  const treeId = opts.treeId;
+  // fewer cursor messages on the live site (the free Realtime plan counts messages)
+  const cursorMs = treeId ? 100 : 40;
   const transport = useRef<Transport | null>(null);
   const state = useRef<PresenceState>({ cursor: null, openPersonId: null, field: null });
   const onOpRef = useRef(onOp);
@@ -158,7 +220,20 @@ export function useCollab(me: Me | null, onOp: (op: Op) => void, getSnapshot: ()
   useEffect(() => {
     if (!meId) return;
     const self = () => meRef.current!;
-    const t = createTransport('default');
+    const announce = () => {
+      t.send({ kind: 'hello', from: self() });
+      t.send({ kind: 'presence', from: self(), state: state.current });
+    };
+    let alive = true;
+    const onStatus = (s: LinkStatus, first: boolean) => {
+      if (!alive) return;
+      setStatus(s);
+      if (s !== 'live') return;
+      void Promise.resolve(optsRef.current.onConnected?.(!first))
+        .catch((e) => console.error(e))
+        .then(() => alive && announce());
+    };
+    const t = treeId ? createSupabaseTransport(treeId, onStatus) : createLocalTransport(onStatus);
     transport.current = t;
     t.onMessage((m) => {
       if (m.from.id === meId) return;
@@ -171,17 +246,19 @@ export function useCollab(me: Me | null, onOp: (op: Op) => void, getSnapshot: ()
         });
       } else if (m.kind === 'hello') {
         t.send({ kind: 'presence', from: self(), state: state.current });
-        // bring the newcomer up to date with the latest (possibly unsaved) tree
-        const snap = snapRef.current();
-        if (snap) t.send({ kind: 'op', from: self(), to: m.from.id, op: { type: 'tree', tree: snap } });
+        if (treeId) {
+          // live site: the newcomer loaded the database; send only what we haven't saved yet
+          for (const op of optsRef.current.unsavedOps?.() ?? []) t.send({ kind: 'op', from: self(), to: m.from.id, op });
+        } else {
+          // local demo: bring the newcomer up to date with the latest (possibly unsaved) tree
+          const snap = snapRef.current();
+          if (snap) t.send({ kind: 'op', from: self(), to: m.from.id, op: { type: 'tree', tree: snap } });
+        }
       } else if (m.kind === 'op') {
         if (m.to && m.to !== meId) return;
         onOpRef.current(m.op);
       }
     });
-    t.send({ kind: 'hello', from: self() });
-    t.send({ kind: 'presence', from: self(), state: state.current });
-
     const beat = window.setInterval(() => {
       t.send({ kind: 'presence', from: self(), state: state.current });
       setPeers((ps) => {
@@ -193,13 +270,14 @@ export function useCollab(me: Me | null, onOp: (op: Op) => void, getSnapshot: ()
     const leave = () => t.send({ kind: 'leave', from: self() });
     window.addEventListener('pagehide', leave);
     return () => {
+      alive = false;
       leave();
       window.removeEventListener('pagehide', leave);
       window.clearInterval(beat);
       t.close();
       transport.current = null;
     };
-  }, [meId]);
+  }, [meId, treeId]);
 
   /** Merge into this user's presence and broadcast (cursor moves are throttled). */
   const updatePresence = useCallback(
@@ -211,17 +289,16 @@ export function useCollab(me: Me | null, onOp: (op: Op) => void, getSnapshot: ()
       throttle.current = window.setTimeout(() => {
         throttle.current = null;
         sendPresence();
-      }, 40);
+      }, cursorMs);
     },
-    [sendPresence],
+    [sendPresence, cursorMs],
   );
 
-  const sendOp = useCallback(
-    (op: Op) => {
-      if (meRef.current) transport.current?.send({ kind: 'op', from: meRef.current, op });
-    },
-    [],
-  );
+  /** Send an edit to everyone. Returns false if not connected (the caller re-sends it on reconnect). */
+  const sendOp = useCallback((op: Op): boolean => {
+    if (!meRef.current || !transport.current) return false;
+    return transport.current.send({ kind: 'op', from: meRef.current, op });
+  }, []);
 
-  return { peers: Object.values(peers), updatePresence, sendOp };
+  return { peers: Object.values(peers), status, updatePresence, sendOp };
 }
