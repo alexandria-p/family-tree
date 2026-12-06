@@ -184,7 +184,8 @@ async function capture() {
   await page.waitForTimeout(600);
   const fresh = page.locator('.panel .doc.editing');
   await fresh.locator('input[placeholder^="Name"]').fill('Wedding photograph');
-  await fresh.locator('select').first().selectOption('Marriage');
+  await fresh.locator('.add-chip').click();
+  await page.locator('.section-chip-menu .adv-menu-list button', { hasText: 'Marriage' }).click();
   await fresh.locator('button:has-text("Done")').click();
   await page.locator('.panel button:has-text("Use as profile picture")').first().click();
   // show a document being edited (Cancel / Done)
