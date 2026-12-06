@@ -86,6 +86,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     body: [
       'Open a card to see "Immediate family": parents, partners, siblings and half-siblings, children, grandparents, aunts and uncles, nieces and nephews. These are worked out automatically from the connections.',
       'Click a name to jump to that person.',
+      'Parents, partners and children are direct connections: click ✎ next to one to change it (e.g. add a marriage date), or ✕ to remove the connection. You\'re asked "Are you sure?" first, and both cards stay on the board. Siblings, grandparents and the rest change when you change those connections.',
     ],
   },
   {
