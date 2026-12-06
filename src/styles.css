@@ -551,3 +551,27 @@ button.doc-thumb:disabled { cursor: default; opacity: 1; }
 .preview-audio { padding: 30px; }
 .preview-other { padding: 30px; }
 a.button-link { display: inline-flex; align-items: center; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; text-decoration: none; color: inherit; background: #fff; }
+/* Edit / Read switch at the top of an open card */
+.view-switch { display: inline-flex; margin-top: 6px; border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
+.view-switch button { border: 0; border-radius: 0; background: #fff; padding: 3px 12px; min-height: 0; font-size: 13px; color: var(--muted); }
+.view-switch button + button { border-left: 1px solid var(--line); }
+.view-switch button.on { background: var(--accent); color: #fff; }
+/* read view of a card */
+.read-view { display: grid; gap: 4px; }
+.read-section { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.read-section h3 { margin: 0 0 6px; font-size: 15px; }
+.read-section h4 { margin: 8px 0 4px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.read-facts { margin: 0; display: grid; gap: 4px; }
+.read-facts > div { display: grid; grid-template-columns: minmax(90px, 32%) 1fr; gap: 8px; }
+.read-facts dt { color: var(--muted); font-size: 13px; }
+.read-facts dd { margin: 0; }
+.read-list { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.read-text { white-space: pre-wrap; margin: 0 0 6px; }
+button.link.read-person { font-size: inherit; padding: 0; }
+.read-doc { display: flex; gap: 10px; align-items: center; padding: 4px 0; }
+.read-doc.compact .doc-thumb { width: 40px; height: 40px; font-size: 18px; }
+.prefs .pref-row { display: flex; gap: 8px; align-items: center; margin-top: 6px; }
+.prefs .pref-row select { width: auto; }
+.read-people { display: grid; gap: 2px; }
+button.link.read-person { min-height: 0; line-height: inherit; text-align: left; }
+.profile-img.read-only { display: grid; place-items: center; border-style: solid; cursor: default; font-size: 26px; color: var(--muted); overflow: hidden; }

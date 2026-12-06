@@ -37,6 +37,7 @@ import { confirmAction } from './ConfirmDialog';
 import type { CustomSection, DocItem, FieldType, Gender, Person, SectionField } from '../types';
 import { AdvancedMenu } from './AdvancedMenu';
 import { DocPreview } from './DocPreview';
+import { CardReadView } from './CardReadView';
 import { FuzzyDateInput } from './FuzzyDateInput';
 import { Avatar, PanelPersonContext, PField } from './Presence';
 
@@ -76,15 +77,26 @@ function stopIfUnfinished(): boolean {
   return false;
 }
 
+const genderIcon = (p: Person) => ({ female: '♀', male: '♂', other: '⚥', unknown: '👤' })[p.gender];
+
+/** The view last chosen with the Edit / Read switch, kept while the page is open (cards opened next use it). */
+let chosenView: 'edit' | 'read' | null = null;
+
 export function DetailPanel({ personId, onClose }: { personId: string; onClose: () => void }) {
   const { tree, peers, updatePerson, deletePerson, updatePresence, setLeaveGuard } = useBoard();
   useEffect(() => {
     setLeaveGuard(stopIfUnfinished);
     return () => setLeaveGuard(null);
   }, [setLeaveGuard]);
+  const { cardView } = usePrefs();
+  // Read or edit: starts as the person's preference, and stays as chosen while they move between cards
+  const [view, setViewState] = useState<'edit' | 'read'>(chosenView ?? cardView);
+  const setView = (v: 'edit' | 'read') => setViewState((chosenView = v));
   const p = tree.people[personId];
   if (!p) return null;
   const up = (fn: (p: Person) => void) => updatePerson(personId, fn);
+  // an unfinished document edit has to be finished first (it would be lost)
+  const switchTo = (v: 'edit' | 'read') => v !== view && (v === 'edit' || stopIfUnfinished()) && setView(v);
   const viewers = peers.filter((x) => x.openPersonId === personId);
 
   // Broadcast which field this user is editing
@@ -101,10 +113,18 @@ export function DetailPanel({ personId, onClose }: { personId: string; onClose: 
     <PanelPersonContext.Provider value={personId}>
       <aside className="panel" onFocus={onFocus} onBlur={onBlur}>
         <header className="panel-head">
-          <ProfilePicture person={p} />
+          <ProfilePicture person={p} readOnly={view === 'read'} />
           <div className="panel-title">
             <h2>{displayName(p)}</h2>
             <div className="muted">{lifespan(p)}</div>
+            <div className="view-switch" role="group" aria-label="View">
+              <button className={view === 'edit' ? 'on' : ''} aria-pressed={view === 'edit'} onClick={() => switchTo('edit')}>
+                ✎ Edit
+              </button>
+              <button className={view === 'read' ? 'on' : ''} aria-pressed={view === 'read'} onClick={() => switchTo('read')}>
+                👁 Read
+              </button>
+            </div>
             {viewers.length > 0 && (
               <div className="panel-viewers">
                 Also here:{' '}
@@ -121,6 +141,10 @@ export function DetailPanel({ personId, onClose }: { personId: string; onClose: 
         </header>
 
         <div className="panel-scroll">
+          {view === 'read' ? (
+            <CardReadView person={p} />
+          ) : (
+          <>
           <details open className="section">
             <summary>Details</summary>
             <div className="row2">
@@ -186,6 +210,8 @@ export function DetailPanel({ personId, onClose }: { personId: string; onClose: 
               Delete person
             </button>
           </div>
+          </>
+          )}
         </div>
       </aside>
     </PanelPersonContext.Provider>
@@ -194,7 +220,7 @@ export function DetailPanel({ personId, onClose }: { personId: string; onClose: 
 
 // ---------------------------------------------------------------------------
 
-function ProfilePicture({ person }: { person: Person }) {
+function ProfilePicture({ person, readOnly = false }: { person: Person; readOnly?: boolean }) {
   const { updatePerson, tree } = useBoard();
   const docs = personDocs(tree, person);
   const doc = docs.find((d) => d.id === person.profileDocId && isImage(d.mime));
@@ -212,6 +238,12 @@ function ProfilePicture({ person }: { person: Person }) {
     });
   };
 
+  if (readOnly)
+    return (
+      <div className="profile">
+        <div className="profile-img read-only">{url ? <img src={url} alt="" /> : <span aria-hidden="true">{genderIcon(person)}</span>}</div>
+      </div>
+    );
   return (
     <div className="profile">
       <button className="profile-img" onClick={() => input.current?.click()} title="Upload a new profile picture">

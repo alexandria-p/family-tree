@@ -55,6 +55,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     body: [
       'Click a card to open it. Edit first, middle and last names, maiden name, the name they were known as (a nickname, shown in quotes on the card), gender, and birth and death dates.',
       'Dates can be partial (just a year, or a month and year). Tick "est." if a date is estimated: it shows as "c. 1890".',
+      'Use the "✎ Edit / 👁 Read" switch under the name to change how the card looks. Read shows everything filled in as plain text, with nothing to type into by mistake; click a relative\'s name to open their card, or a picture to see it larger. Cards you open next keep the view you chose.',
       'Close the card with ✕, or just click anywhere on the board. Removing anything (a field, a section, a document or a person) always asks "Are you sure?" first.',
     ],
     touch: 'On a tablet or phone, tapping a card opens it as a full page. Tap "← Back to tree" when you\'re done.',
@@ -159,7 +160,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     body: [
       'Click "You" at the top right to open your profile.',
       'Change the name others see, set your own initials (up to 3 letters), and pick a colour or a custom one with "+". Click Save.',
-      'Under Preferences, choose whether the Documents section is open when you open a card (it is, to begin with).',
+      'Under Preferences, choose whether the Documents section is open when you open a card (it is, to begin with), and whether cards open in Edit view (the default) or Read view.',
       'Your preferences are saved to your account (so they follow you to other devices) and shown to everyone straight away.',
     ],
   },

@@ -8,9 +8,11 @@ import { supabase } from './supabase';
 export interface Prefs {
   /** Open the Documents section when a card is opened (default: yes). */
   documentsOpen: boolean;
+  /** How a card opens: ready to edit, or laid out to read (default: edit). */
+  cardView: 'edit' | 'read';
 }
 
-const DEFAULTS: Prefs = { documentsOpen: true };
+const DEFAULTS: Prefs = { documentsOpen: true, cardView: 'edit' };
 const KEY = 'ft-prefs';
 
 let current: Prefs = read();

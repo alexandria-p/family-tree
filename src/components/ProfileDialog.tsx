@@ -13,6 +13,7 @@ export function ProfileDialog({ me, onSave, onClose }: { me: Me | null; onSave: 
 
   const prefs = usePrefs();
   const [docsOpen, setDocsOpen] = useState(prefs.documentsOpen);
+  const [cardView, setCardView] = useState(prefs.cardView);
   const [error, setError] = useState('');
   const submit = async () => {
     if (!name.trim()) return;
@@ -28,8 +29,8 @@ export function ProfileDialog({ me, onSave, onClose }: { me: Me | null; onSave: 
         if (error) return setError(`Couldn't save your profile: ${error.message}`);
       }
     }
-    if (docsOpen !== prefs.documentsOpen) {
-      const err = await savePrefs({ documentsOpen: docsOpen });
+    if (docsOpen !== prefs.documentsOpen || cardView !== prefs.cardView) {
+      const err = await savePrefs({ documentsOpen: docsOpen, cardView });
       if (err) return setError(err);
     }
     onSave(next);
@@ -95,6 +96,13 @@ export function ProfileDialog({ me, onSave, onClose }: { me: Me | null; onSave: 
             <label className="check">
               <input type="checkbox" checked={docsOpen} onChange={(e) => setDocsOpen(e.target.checked)} />
               Show the Documents section open when I open a card
+            </label>
+            <label className="pref-row">
+              Open cards in
+              <select value={cardView} onChange={(e) => setCardView(e.target.value as 'edit' | 'read')}>
+                <option value="edit">Edit view</option>
+                <option value="read">Read view</option>
+              </select>
             </label>
           </fieldset>
         )}
