@@ -1,0 +1,34 @@
+import { createContext, useContext } from 'react';
+import type { Me, Peer, PresenceState } from './collab';
+import type { EdgeRoute, Person, Relationship, Tree } from './types';
+
+export type RelDialogState = { mode: 'create'; aId: string; bId?: string } | { mode: 'edit'; relId: string };
+
+export interface BoardCtx {
+  tree: Tree;
+  me: Me;
+  peers: Peer[];
+  openPersonId: string | null;
+  updatePerson: (id: string, fn: (p: Person) => void) => void;
+  addPerson: (p: Person) => void;
+  deletePerson: (id: string) => void;
+  updateRelationships: (fn: (rels: Relationship[]) => Relationship[]) => void;
+  updateBoard: (fn: (t: Tree) => void) => void;
+  replaceTree: (t: Tree) => void;
+  updateRoute: (relId: string, patch: Partial<EdgeRoute>) => void;
+  /** Open a card (or close with null). Does nothing if the open card refuses to be left (unfinished edit). */
+  openPerson: (id: string | null) => void;
+  /** The open card registers a check that runs before it is closed / switched away from. */
+  setLeaveGuard: (guard: (() => boolean) | null) => void;
+  focusPerson: (id: string) => void;
+  openRelDialog: (s: RelDialogState) => void;
+  updatePresence: (p: Partial<PresenceState>) => void;
+}
+
+export const BoardContext = createContext<BoardCtx | null>(null);
+
+export function useBoard(): BoardCtx {
+  const c = useContext(BoardContext);
+  if (!c) throw new Error('useBoard outside provider');
+  return c;
+}

@@ -1,0 +1,31 @@
+#!/usr/bin/env node
+/**
+ * Turn a backup into files the app can Import (Advanced → Import), one per tree.
+ *
+ *   node scripts/ops/backup-extract.mjs family-tree-2026-12-06.json.gz   # writes restore/<tree name>.json
+ *
+ * (Encrypted .json.gz.age backups — only if BACKUP_AGE_RECIPIENT was set — need
+ *  `age --decrypt -i my-backup-key.txt <file>.age > backup.json.gz` first.)
+ * Runs on your own computer; the output contains everything, so delete it when you're done.
+ */
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
+
+const file = process.argv[2];
+if (!file) {
+  console.error('Usage: node scripts/ops/backup-extract.mjs <backup .json.gz or .json>');
+  process.exit(1);
+}
+let raw = readFileSync(file);
+if (raw[0] === 0x1f && raw[1] === 0x8b) raw = gunzipSync(raw);
+const backup = JSON.parse(raw.toString('utf8'));
+if (backup.format !== 'family-tree-backup') throw new Error('Not a family tree backup file');
+
+mkdirSync('restore', { recursive: true });
+for (const t of backup.trees) {
+  const safe = (t.name || 'tree').replace(/[^\w\- ]+/g, '').trim() || 'tree';
+  const path = `restore/${safe}-${t.id.slice(0, 8)}.json`;
+  writeFileSync(path, JSON.stringify(t.export));
+  console.log(`${path}: ${Object.keys(t.export.tree.people).length} people, ${Object.keys(t.export.files).length} files`);
+}
+console.log(`Backup from ${backup.createdAt}. Import a file in the app with Advanced → Import.`);

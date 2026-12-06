@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'" />
+<title>Family tree — blank record cards</title>
+<style>
+  @page { size: A4; margin: 12mm; }
+  body { font-family: Georgia, serif; color: #222; margin: 0; }
+  .intro { font-family: system-ui, sans-serif; font-size: 13px; margin: 0 0 8mm; }
+  .intro li { margin: 2px 0; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8mm; }
+  .card { border: 1.5px solid #555; border-radius: 3mm; padding: 5mm 6mm; break-inside: avoid; }
+  .row { display: flex; align-items: flex-end; gap: 2mm; height: 11mm; border-bottom: 1px solid #999; font-size: 14px; font-weight: bold; }
+  .row span { white-space: nowrap; }
+  .hint { font-family: system-ui, sans-serif; font-weight: normal; font-size: 9px; color: #777; margin-left: auto; padding-bottom: 1mm; }
+  @media print { .noprint { display: none; } }
+  button { font-size: 14px; padding: 6px 14px; margin-bottom: 6mm; }
+</style>
+</head>
+<body>
+<div class="intro">
+  <strong>How to fill in a card so the app can read it</strong>
+  <ul>
+    <li>Write in <strong>clear block capitals</strong>, one item per line, after the printed label.</li>
+    <li>Dates: <strong>12 MARCH 1891</strong>, <strong>MARCH 1891</strong> or just <strong>1891</strong>. Write <strong>ABT</strong> before a date if it's estimated (ABT 1962).</li>
+    <li>Leave a line blank if you don't know it. Gender: write F, M or OTHER.</li>
+    <li>Use the last line for anything else as <strong>LABEL: VALUE</strong> (e.g. PLACE OF BIRTH: CORK). It becomes a section on the card.</li>
+    <li>Photograph the card flat, in good light, filling the frame.</li>
+  </ul>
+  <span class="noprint">Use your browser's Print command (Ctrl/Cmd + P) to print this page.</span>
+</div>
+<div class="grid">
+  <!-- 4 cards per page -->
+  <div class="card"><div class="row"><span>Name:</span></div><div class="row"><span>Née:</span><span class="hint">maiden name</span></div><div class="row"><span>Gender:</span><span class="hint">F / M / other</span></div><div class="row"><span>Born:</span></div><div class="row"><span>Died:</span></div><div class="row"><span></span><span class="hint">anything else, e.g. PLACE OF BIRTH: CORK</span></div></div>
+  <div class="card"><div class="row"><span>Name:</span></div><div class="row"><span>Née:</span><span class="hint">maiden name</span></div><div class="row"><span>Gender:</span><span class="hint">F / M / other</span></div><div class="row"><span>Born:</span></div><div class="row"><span>Died:</span></div><div class="row"><span></span><span class="hint">anything else, e.g. PLACE OF BIRTH: CORK</span></div></div>
+  <div class="card"><div class="row"><span>Name:</span></div><div class="row"><span>Née:</span><span class="hint">maiden name</span></div><div class="row"><span>Gender:</span><span class="hint">F / M / other</span></div><div class="row"><span>Born:</span></div><div class="row"><span>Died:</span></div><div class="row"><span></span><span class="hint">anything else, e.g. PLACE OF BIRTH: CORK</span></div></div>
+  <div class="card"><div class="row"><span>Name:</span></div><div class="row"><span>Née:</span><span class="hint">maiden name</span></div><div class="row"><span>Gender:</span><span class="hint">F / M / other</span></div><div class="row"><span>Born:</span></div><div class="row"><span>Died:</span></div><div class="row"><span></span><span class="hint">anything else, e.g. PLACE OF BIRTH: CORK</span></div></div>
+</div>
+</body>
+</html>

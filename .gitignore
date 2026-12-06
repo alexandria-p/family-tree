@@ -1,0 +1,16 @@
+node_modules
+dist
+*.local
+.DS_Store
+public/ocr
+
+# Backups / restores contain family data — never commit them
+backup-out/
+restore/
+*.age
+family-tree-*.json.gz
+backup.json*
+family-tree-backup-key.txt
+*-backup-key.txt
+# real user list lives in the SEED_USERS secret
+supabase/seed-users.json

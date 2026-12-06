@@ -1,0 +1,148 @@
+import { createStore, del, get, set } from 'idb-keyval';
+import { useEffect, useState } from 'react';
+import type { Tree } from './types';
+
+/**
+ * Storage backend. The mockup uses the browser's IndexedDB (nothing leaves the
+ * device). A cloud backend (e.g. Supabase) can implement the same interface.
+ */
+export interface StorageAdapter {
+  loadTree(): Promise<Tree | null>;
+  saveTree(tree: Tree): Promise<void>;
+  putFile(id: string, blob: Blob): Promise<void>;
+  getFile(id: string): Promise<Blob | undefined>;
+  deleteFile(id: string): Promise<void>;
+}
+
+const store = createStore('family-tree', 'kv');
+
+export const localStorageAdapter: StorageAdapter = {
+  async loadTree() {
+    return ((await get('tree', store)) as Tree | undefined) ?? null;
+  },
+  async saveTree(tree) {
+    await set('tree', tree, store);
+  },
+  async putFile(id, blob) {
+    await set(`file:${id}`, blob, store);
+  },
+  async getFile(id) {
+    return (await get(`file:${id}`, store)) as Blob | undefined;
+  },
+  async deleteFile(id) {
+    await del(`file:${id}`, store);
+    const url = urlCache.get(id);
+    if (url) URL.revokeObjectURL(url);
+    urlCache.delete(id);
+  },
+};
+
+export const storage: StorageAdapter = localStorageAdapter;
+
+// ---------- object URL cache for displaying stored files ----------
+
+const urlCache = new Map<string, string>();
+const pending = new Map<string, Promise<string | undefined>>();
+
+export function fileUrl(id: string): Promise<string | undefined> {
+  const cached = urlCache.get(id);
+  if (cached) return Promise.resolve(cached);
+  let p = pending.get(id);
+  if (!p) {
+    p = storage.getFile(id).then((blob) => {
+      pending.delete(id);
+      if (!blob) return undefined;
+      const url = URL.createObjectURL(blob);
+      urlCache.set(id, url);
+      return url;
+    });
+    pending.set(id, p);
+  }
+  return p;
+}
+
+export function useFileUrl(id: string | undefined): string | undefined {
+  const [url, setUrl] = useState<string | undefined>(id ? urlCache.get(id) : undefined);
+  useEffect(() => {
+    let alive = true;
+    if (!id) {
+      setUrl(undefined);
+      return;
+    }
+    fileUrl(id).then((u) => alive && setUrl(u));
+    return () => {
+      alive = false;
+    };
+  }, [id]);
+  return url;
+}
+
+// ---------- export / import (single JSON file, files embedded as data URLs) ----------
+
+interface ExportFile {
+  format: 'family-tree-export';
+  exportedAt: string;
+  tree: Tree;
+  files: Record<string, string>;
+}
+
+const blobToDataUrl = (b: Blob) =>
+  new Promise<string>((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(r.result as string);
+    r.onerror = rej;
+    r.readAsDataURL(b);
+  });
+
+export async function exportTree(tree: Tree): Promise<Blob> {
+  const files: Record<string, string> = {};
+  for (const p of Object.values(tree.people)) {
+    for (const d of p.documents) {
+      if (!d.fileId) continue;
+      const blob = await storage.getFile(d.fileId);
+      if (blob) files[d.fileId] = await blobToDataUrl(blob);
+    }
+  }
+  const data: ExportFile = { format: 'family-tree-export', exportedAt: new Date().toISOString(), tree, files };
+  return new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+}
+
+export async function importTree(file: Blob): Promise<Tree> {
+  const data = JSON.parse(await file.text()) as ExportFile;
+  if (data.format !== 'family-tree-export' || !data.tree?.people) throw new Error('Not a family tree export file');
+  for (const [id, dataUrl] of Object.entries(data.files ?? {})) {
+    const blob = await (await fetch(dataUrl)).blob();
+    await storage.putFile(id, blob);
+  }
+  return data.tree;
+}
+
+// ---------- automatic local backups (e.g. before a template change is applied) ----------
+
+export interface BackupInfo {
+  id: string;
+  at: string;
+  reason: string;
+  size: number;
+}
+
+const MAX_BACKUPS = 15;
+
+/** Snapshot the whole board (tree JSON + every stored file) before a risky change. Keeps the latest 15. */
+export async function backupNow(tree: Tree, reason: string): Promise<BackupInfo> {
+  const blob = await exportTree(tree);
+  const info: BackupInfo = { id: crypto.randomUUID(), at: new Date().toISOString(), reason, size: blob.size };
+  await set(`backup:${info.id}`, blob, store);
+  const list = [info, ...(await listBackups())];
+  for (const old of list.slice(MAX_BACKUPS)) await del(`backup:${old.id}`, store);
+  await set('backups', list.slice(0, MAX_BACKUPS), store);
+  return info;
+}
+
+export async function listBackups(): Promise<BackupInfo[]> {
+  return ((await get('backups', store)) as BackupInfo[] | undefined) ?? [];
+}
+
+export async function getBackup(id: string): Promise<Blob | undefined> {
+  return (await get(`backup:${id}`, store)) as Blob | undefined;
+}

@@ -1,0 +1,45 @@
+name: Seed users
+
+# Creates the people listed in the SEED_USERS secret (JSON like supabase/seed-users.example.json), or resets one
+# person's password. Everyone signs in with the SEED_PASSWORD secret.
+on:
+  workflow_dispatch:
+    inputs:
+      reset_username:
+        description: 'Leave empty to create missing users. Or type a username (e.g. sam.taylor) to reset their password to SEED_PASSWORD.'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  seed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - name: Seed users
+        if: inputs.reset_username == ''
+        run: node scripts/ops/seed-users.mjs
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL || secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          SEED_PASSWORD: ${{ secrets.SEED_PASSWORD }}
+          SEED_USERS: ${{ secrets.SEED_USERS }}
+          LOGIN_EMAIL_DOMAIN: ${{ vars.LOGIN_EMAIL_DOMAIN }}
+      - name: Reset password
+        if: inputs.reset_username != ''
+        run: node scripts/ops/seed-users.mjs --reset "$WHO"
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL || secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          SEED_PASSWORD: ${{ secrets.SEED_PASSWORD }}
+          SEED_USERS: ${{ secrets.SEED_USERS }}
+          LOGIN_EMAIL_DOMAIN: ${{ vars.LOGIN_EMAIL_DOMAIN }}
+          WHO: ${{ inputs.reset_username }}
