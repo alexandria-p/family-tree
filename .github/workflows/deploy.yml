@@ -17,9 +17,11 @@ permissions:
   pages: write
   id-token: write
 
+# One deploy at a time. A deploy that has started always finishes (never stopped mid-backup or mid-migration);
+# pushes made meanwhile wait, and only the newest waiting one runs.
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   backup:
@@ -61,13 +63,19 @@ jobs:
     needs: backup
     if: ${{ !cancelled() && (needs.backup.result == 'success' || (needs.backup.result == 'skipped' && inputs.skip_backup)) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     permissions:
       contents: read
+    # one change to the live database at a time (shared with Database migrations and Seed users)
+    concurrency:
+      group: live-database
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v7
-      - name: Install psql
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
+      - name: Install Postgres
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql
+      - name: Test migrations + security rules on a practice database first
+        run: scripts/ops/test/test-migrations.sh
       - name: Apply pending database migrations
         run: scripts/ops/migrate.sh
         env:

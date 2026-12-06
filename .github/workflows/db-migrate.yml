@@ -1,10 +1,9 @@
 name: Database migrations
 
-# Tests supabase/migrations on every change (throwaway Postgres, no secrets), and applies them to your
-# Supabase project only when you run this workflow by hand (Actions → Database migrations → Run workflow).
+# Tests supabase/migrations on every pull request that changes them (throwaway Postgres, no secrets).
+# Merging to main does NOT run this: the deploy workflow tests and applies new migrations itself.
+# Running it by hand (Actions → Database migrations → Run workflow) applies pending migrations without a deploy.
 on:
-  push:
-    paths: ['supabase/**', 'scripts/ops/migrate.sh', 'scripts/ops/test/**']
   pull_request:
     paths: ['supabase/**', 'scripts/ops/migrate.sh', 'scripts/ops/test/**']
   workflow_dispatch:
@@ -18,11 +17,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: db-migrate
+  group: db-migrate-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
   test:
+    name: Test on a practice database
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -33,8 +33,13 @@ jobs:
           scripts/ops/test/test-migrations.sh
 
   apply:
+    name: Apply to the live database
     if: github.event_name == 'workflow_dispatch'
     needs: test
+    # one change to the live database at a time (shared with the deploy and Seed users workflows)
+    concurrency:
+      group: live-database
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
