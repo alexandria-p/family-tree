@@ -117,14 +117,6 @@ export function DetailPanel({ personId, onClose }: { personId: string; onClose: 
           <div className="panel-title">
             <h2>{displayName(p)}</h2>
             <div className="muted">{lifespan(p)}</div>
-            <div className="view-switch" role="group" aria-label="View">
-              <button className={view === 'edit' ? 'on' : ''} aria-pressed={view === 'edit'} onClick={() => switchTo('edit')}>
-                ✎ Edit
-              </button>
-              <button className={view === 'read' ? 'on' : ''} aria-pressed={view === 'read'} onClick={() => switchTo('read')}>
-                👁 Read
-              </button>
-            </div>
             {viewers.length > 0 && (
               <div className="panel-viewers">
                 Also here:{' '}
@@ -139,6 +131,14 @@ export function DetailPanel({ personId, onClose }: { personId: string; onClose: 
             <span className="close-back">← Back to tree</span>
           </button>
         </header>
+        <div className="view-tabs" role="tablist" aria-label="View">
+          <button role="tab" className={view === 'edit' ? 'on' : ''} aria-selected={view === 'edit'} onClick={() => switchTo('edit')}>
+            ✎ Edit
+          </button>
+          <button role="tab" className={view === 'read' ? 'on' : ''} aria-selected={view === 'read'} onClick={() => switchTo('read')}>
+            👁 Read
+          </button>
+        </div>
 
         <div className="panel-scroll">
           {view === 'read' ? (

@@ -287,7 +287,7 @@ button, .chip, summary, a { touch-action: manipulation; } /* no double-tap zoom 
   .panel { position: fixed; inset: 0; width: 100vw; max-width: none; border: none; z-index: 50; }
   .board.has-panel .react-flow { visibility: hidden; } /* nothing to tap behind the page */
   .panel-head { padding: 12px 16px; position: sticky; top: 0; background: white; z-index: 2; }
-  .panel-head, .panel-scroll { width: 100%; max-width: 820px; margin: 0 auto; }
+  .panel-head, .panel-scroll, .view-tabs { width: 100%; max-width: 820px; margin: 0 auto; }
   .panel-title h2 { font-size: 24px; }
   .close-btn { order: -1; font-size: 16px; min-height: 44px; padding: 0 12px 0 0; color: var(--accent); }
   .close-x { display: none; }
@@ -552,10 +552,10 @@ button.doc-thumb:disabled { cursor: default; opacity: 1; }
 .preview-other { padding: 30px; }
 a.button-link { display: inline-flex; align-items: center; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; text-decoration: none; color: inherit; background: #fff; }
 /* Edit / Read switch at the top of an open card */
-.view-switch { display: inline-flex; margin-top: 6px; border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
-.view-switch button { border: 0; border-radius: 0; background: #fff; padding: 3px 12px; min-height: 0; font-size: 13px; color: var(--muted); }
-.view-switch button + button { border-left: 1px solid var(--line); }
-.view-switch button.on { background: var(--accent); color: #fff; }
+.view-tabs { display: flex; border-bottom: 1px solid var(--line); background: #fff; }
+.view-tabs button { flex: 1; border: 0; border-radius: 0; background: none; min-height: 40px; padding: 8px 12px; font-size: 14px; color: var(--muted); border-bottom: 3px solid transparent; margin-bottom: -1px; }
+.view-tabs button:hover { color: var(--text, inherit); background: rgba(0,0,0,0.03); }
+.view-tabs button.on { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
 /* read view of a card */
 .read-view { display: grid; gap: 4px; }
 .read-section { padding: 10px 0; border-bottom: 1px solid var(--line); }
