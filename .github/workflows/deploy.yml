@@ -1,7 +1,7 @@
 name: Deploy to GitHub Pages
 
-# Every deploy first backs up the database and all uploaded files to Dropbox (sub-folder `pre-deploy`).
-# If that backup fails, the site is not updated.
+# Every deploy: 1. back up the database and all uploaded files to Dropbox (sub-folder `pre-deploy`);
+# 2. apply any new database migrations; 3. build and publish the site. If a step fails, the later ones don't run.
 on:
   push:
     branches: [main]
@@ -56,10 +56,26 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
-  build:
+  migrate:
+    # database changes (supabase/migrations, tested on every push) are applied after the backup, before the new site
     needs: backup
-    # runs after a successful backup, or with no backup when skip_backup was ticked
     if: ${{ !cancelled() && (needs.backup.result == 'success' || (needs.backup.result == 'skipped' && inputs.skip_backup)) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install psql
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
+      - name: Apply pending database migrations
+        run: scripts/ops/migrate.sh
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+
+  build:
+    needs: migrate
+    if: ${{ !cancelled() && needs.migrate.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -67,6 +83,16 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - name: Check the site will connect to the shared tree
+        # never deploy a copy without the database (it would only show an error page)
+        run: |
+          if [ -z "$URL" ] || [ -z "$KEY" ]; then
+            echo "::error::Set the SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY variables (Settings → Secrets and variables → Actions → Variables)."
+            exit 1
+          fi
+        env:
+          URL: ${{ vars.SUPABASE_URL }}
+          KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
       - run: npm ci
       - run: npm audit --audit-level=high --omit=dev
       - run: npm run build

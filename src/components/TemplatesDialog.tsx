@@ -330,7 +330,7 @@ function TemplateEditor({ tpl, onChange }: { tpl: SectionTemplate; onChange: (t:
 }
 
 function Backups({ onRestored }: { onRestored: () => void }) {
-  const { replaceTree } = useBoard();
+  const { replaceTree, tree } = useBoard();
   const [list, setList] = useState<BackupInfo[] | null>(null);
   useEffect(() => void listBackups().then(setList), []);
 
@@ -344,18 +344,25 @@ function Backups({ onRestored }: { onRestored: () => void }) {
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
   const restore = async (b: BackupInfo) => {
-    if (!confirm(`Replace the whole tree with the backup from ${new Date(b.at).toLocaleString()}? Changes since then are lost.`)) return;
+    const ok = await confirmAction({
+      title: 'Are you sure you want to restore this backup?',
+      message: `The whole family tree goes back to how it was on ${new Date(b.at).toLocaleString()}, for everyone. Changes made since then are lost (a backup of the current tree is saved first).`,
+      confirmLabel: 'Restore backup',
+    });
+    if (!ok) return;
     const blob = await getBackup(b.id);
     if (!blob) return alert('This backup is no longer available.');
-    replaceTree(await importTree(blob));
+    await backupNow(tree, 'Before restoring a backup');
+    await replaceTree(await importTree(blob));
     onRestored();
   };
 
   return (
     <div>
       <p className="muted small">
-        A full backup (all cards, templates and files) is saved in this browser automatically before any template update. The
-        latest 15 are kept. Download one to keep it safe elsewhere.
+        A full backup (all cards, templates and files) is saved in this browser automatically before any template update,
+        import or restore you make. The latest 15 are kept. Download one to keep it safe elsewhere. (The whole shared tree is
+        also backed up to Dropbox every night.)
       </p>
       {list && list.length === 0 && <p className="muted">No backups yet.</p>}
       <ul className="tpl-list">

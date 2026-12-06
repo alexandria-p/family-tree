@@ -5,12 +5,17 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
  *   VITE_SUPABASE_URL              https://<ref>.supabase.co
  *   VITE_SUPABASE_PUBLISHABLE_KEY  sb_publishable_…  (public by design — security comes from login + RLS)
  *   VITE_LOGIN_EMAIL_DOMAIN        optional, see toLoginEmail()
- * When they're not set (local dev, tutorial screenshots) the app runs as the browser-only mockup: no sign-in.
+ * When they're not set, the site shows an error: it never falls back to saving in the browser.
+ * The one exception is the local demo (`vite --mode demo`, `.env.demo`: VITE_LOCAL_DEMO=1), used only for
+ * development and the tutorial screenshots — never for the deployed site (deploy.yml checks).
  */
 const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
 const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined;
 
 export const REMEMBER_KEY = 'ft-remember';
+
+/** Development / tutorial screenshots only: no Supabase, the tree is kept in this browser. */
+export const LOCAL_DEMO = !(url && key) && import.meta.env.VITE_LOCAL_DEMO === '1';
 
 /**
  * "Remember me": the session is kept in localStorage (survives closing the browser) when ticked,

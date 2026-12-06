@@ -16,11 +16,13 @@ import {
 import '@xyflow/react/dist/style.css';
 import './styles.css';
 
-import { loadMe, useCollab, type Me, type Op } from './collab';
+import { loadMe, useCollab, type LinkStatus, type Me, type Op } from './collab';
 import { BoardContext, type BoardCtx, type RelDialogState } from './context';
 import { allFieldLabels, allJobTitles, allSectionTitles, displayName, newPerson, uid, unionEdgeLabel } from './model';
-import { exportTree, importTree, storage } from './storage';
-import { sampleTree } from './sample';
+import { backupNow, exportTree, importTree, storage } from './storage';
+import { applyDiff, applyList, diffList, diffTrees, isEmptyDiff, loadTree, saveDiff, type CloudTree } from './cloud';
+import { confirmAction } from './components/ConfirmDialog';
+import { LocalCardsOffer } from './components/LocalCardsOffer';
 import type { EdgeRoute, ParentLink, Person, Relationship, Tree, Union } from './types';
 import type { ParsedRecord } from './ocr';
 import { useIsTouch, useMediaQuery } from './useMedia';
@@ -45,24 +47,45 @@ const edgeTypes = { family: FamilyEdge, couple: CoupleEdge };
 
 type SaveState = { status: 'saved' | 'dirty' | 'saving' | 'error'; at?: Date };
 
-export default function App() {
+export interface AppProps {
+  /** The tree as loaded (live site: from the database; local demo: from this browser or the example tree). */
+  initial: Tree;
+  /** The shared tree in Supabase. null only in the local demo (development / tutorial screenshots). */
+  cloud: CloudTree | null;
+  /** Local demo: the initial tree hasn't been saved yet (the example tree). */
+  initialUnsaved?: boolean;
+}
+
+export default function App(props: AppProps) {
   return (
     <ReactFlowProvider>
-      <Board />
+      <Board {...props} />
     </ReactFlowProvider>
   );
 }
 
-function Board() {
+/** Which entities changed while we were offline, so they can be sent once the connection is back. */
+interface Unsent {
+  people: Set<string>;
+  rels: Set<string>;
+  templates: boolean;
+}
+
+function Board({ initial, cloud, initialUnsaved }: AppProps) {
   const rf = useReactFlow();
   const isTouch = useIsTouch();
   const isPhone = useMediaQuery('(max-width: 640px)');
   const [me, setMe] = useState<Me | null>(() => loadMe());
   const [editingProfile, setEditingProfile] = useState(false);
-  const [tree, setTreeState] = useState<Tree | null>(null);
-  const treeRef = useRef<Tree | null>(null);
-  const dirty = useRef(false);
-  const [save, setSave] = useState<SaveState>({ status: 'saved' });
+  const [tree, setTreeState] = useState<Tree | null>(initial);
+  const treeRef = useRef<Tree | null>(initial);
+  /** Live site: the tree as it is in the database (as last saved by us, or received from a collaborator). */
+  const baseRef = useRef<Tree>(initial);
+  const dirty = useRef(!!initialUnsaved);
+  const [save, setSave] = useState<SaveState>({ status: initialUnsaved ? 'dirty' : 'saved' });
+  const readOnly = cloud?.role === 'viewer';
+  const unsent = useRef<Unsent>({ people: new Set(), rels: new Set(), templates: false });
+  const reloadPending = useRef(false);
   const [openPersonId, setOpenPersonId] = useState<string | null>(null);
   const [relDialog, setRelDialog] = useState<RelDialogState | null>(null);
   const [photoOpen, setPhotoOpen] = useState(false);
@@ -71,6 +94,7 @@ function Board() {
   const [tutorialOpen, setTutorialOpen] = useState(() => !localStorage.getItem(TUTORIAL_SEEN_KEY));
   const [nodes, setNodes] = useState<PersonNode[]>([]);
 
+  /** Our own change: shown at once, saved by the next autosave. */
   const commit = useCallback((next: Tree) => {
     treeRef.current = next;
     setTreeState(next);
@@ -78,56 +102,168 @@ function Board() {
     setSave((s) => (s.status === 'saving' ? s : { ...s, status: 'dirty' }));
   }, []);
 
+  /** A collaborator's change: shown at once; they save it, so it also moves our saved baseline. */
+  const applyBoth = useCallback(
+    (fn: (t: Tree) => Tree) => {
+      const next = fn(treeRef.current!);
+      treeRef.current = next;
+      setTreeState(next);
+      if (cloud) baseRef.current = fn(baseRef.current);
+      else commit(next); // local demo: every tab saves the whole tree to the same browser storage
+    },
+    [cloud, commit],
+  );
+
   // ---------- remote changes from collaborators ----------
   const applyRemote = useCallback(
     (op: Op) => {
-      const cur = treeRef.current;
-      if (!cur && op.type !== 'tree') return;
-      if (op.type === 'tree') return commit(op.tree);
-      if (op.type === 'person') return commit({ ...cur!, people: { ...cur!.people, [op.person.id]: op.person } });
+      if (!treeRef.current) return;
+      if (op.type === 'tree') return void (cloud ? undefined : commit(op.tree));
+      if (op.type === 'reload') {
+        if (!cloud) return;
+        loadTree(cloud.id).then(
+          (t) => {
+            baseRef.current = t;
+            treeRef.current = t;
+            setTreeState(t);
+            dirty.current = false;
+            setSave({ status: 'saved', at: new Date() });
+            setOpenPersonId((o) => (o && t.people[o] ? o : null));
+          },
+          (e) => console.error(e),
+        );
+        return;
+      }
+      if (op.type === 'person') return applyBoth((t) => ({ ...t, people: { ...t.people, [op.person.id]: op.person } }));
       if (op.type === 'person-delete') {
-        const { [op.id]: _gone, ...people } = cur!.people;
         setOpenPersonId((o) => (o === op.id ? null : o));
-        return commit({ ...cur!, people });
+        return applyBoth((t) => {
+          const { [op.id]: _gone, ...people } = t.people;
+          return { ...t, people };
+        });
       }
-      if (op.type === 'relationships') return commit({ ...cur!, relationships: op.relationships });
-      if (op.type === 'bulk') {
-        const people = { ...cur!.people };
-        op.people.forEach((p) => people[p.id] && (people[p.id] = p));
-        return commit({ ...cur!, people, templates: op.templates });
-      }
+      if (op.type === 'rels')
+        return applyBoth((t) => ({ ...t, relationships: applyList(t.relationships, { upsert: op.upsert, remove: op.remove }) }));
+      if (op.type === 'bulk')
+        return applyBoth((t) => {
+          const people = { ...t.people };
+          op.people.forEach((p) => people[p.id] && (people[p.id] = p));
+          return { ...t, people, templates: op.templates };
+        });
     },
-    [commit],
+    [cloud, commit, applyBoth],
   );
-  const { peers, updatePresence, sendOp } = useCollab(me, applyRemote, () => treeRef.current);
 
-  // ---------- load + autosave ----------
-  useEffect(() => {
-    storage.loadTree().then((t) => {
-      if (treeRef.current) return; // a collaborator already sent us the live tree
-      const initial = t ?? sampleTree();
-      treeRef.current = initial;
-      setTreeState(initial);
-      if (!t) {
-        dirty.current = true;
-        setSave({ status: 'dirty' });
-      }
-    });
+  /** Ops that bring someone up to date with what we've changed since the database last had it. */
+  const unsavedOps = useCallback((): Op[] => {
+    const d = diffTrees(baseRef.current, treeRef.current!);
+    const ops: Op[] = [
+      ...d.people.upsert.map((person): Op => ({ type: 'person', person })),
+      ...d.people.remove.map((id): Op => ({ type: 'person-delete', id })),
+    ];
+    if (d.relationships.upsert.length || d.relationships.remove.length) ops.push({ type: 'rels', ...d.relationships });
+    if (d.templates.upsert.length || d.templates.remove.length) ops.push({ type: 'bulk', people: [], templates: treeRef.current!.templates ?? [] });
+    return ops;
   }, []);
 
-  const saveNow = useCallback(async () => {
-    if (!dirty.current || !treeRef.current) return;
+  // (re)connected: catch up with the database after a dropped connection, then send what others missed
+  const sendOpRef = useRef<(op: Op) => boolean>(() => false);
+  const onConnected = useCallback(
+    async (reconnect: boolean) => {
+      if (!cloud) return;
+      if (reconnect) {
+        const fresh = await loadTree(cloud.id);
+        const mine = diffTrees(baseRef.current, treeRef.current!); // our unsaved edits, kept on top
+        baseRef.current = fresh;
+        const next = applyDiff(fresh, mine);
+        treeRef.current = next;
+        setTreeState(next);
+        setOpenPersonId((o) => (o && next.people[o] ? o : null));
+      }
+      const u = unsent.current;
+      unsent.current = { people: new Set(), rels: new Set(), templates: false };
+      const t = treeRef.current!;
+      for (const id of u.people) sendOpRef.current(t.people[id] ? { type: 'person', person: t.people[id] } : { type: 'person-delete', id });
+      if (u.rels.size)
+        sendOpRef.current({ type: 'rels', upsert: t.relationships.filter((r) => u.rels.has(r.id)), remove: [...u.rels].filter((id) => !t.relationships.some((r) => r.id === id)) });
+      if (u.templates) sendOpRef.current({ type: 'bulk', people: [], templates: t.templates ?? [] });
+    },
+    [cloud],
+  );
+
+  const { peers, status: link, updatePresence, sendOp } = useCollab(me, applyRemote, () => treeRef.current, {
+    treeId: cloud?.id,
+    onConnected,
+    unsavedOps,
+  });
+  sendOpRef.current = sendOp;
+
+  /** Send an edit to collaborators; if we're offline, remember what changed and send it on reconnect. */
+  const share = useCallback(
+    (op: Op) => {
+      if (sendOp(op) || !cloud) return;
+      const u = unsent.current;
+      if (op.type === 'person') u.people.add(op.person.id);
+      else if (op.type === 'person-delete') u.people.add(op.id);
+      else if (op.type === 'rels') [...op.upsert.map((r) => r.id), ...op.remove].forEach((id) => u.rels.add(id));
+      else if (op.type === 'bulk') {
+        op.people.forEach((p) => u.people.add(p.id));
+        u.templates = true;
+      }
+    },
+    [sendOp, cloud],
+  );
+
+  // ---------- autosave ----------
+  const saving = useRef(false);
+  const saveNow = useCallback(async (): Promise<boolean> => {
+    if (!treeRef.current || saving.current) return false;
+    if (!cloud) {
+      // local demo: the whole tree in this browser
+      if (!dirty.current) return true;
+      dirty.current = false;
+      setSave({ status: 'saving' });
+      try {
+        await storage.saveTree(treeRef.current);
+        setSave({ status: dirty.current ? 'dirty' : 'saved', at: new Date() });
+        return true;
+      } catch (e) {
+        console.error(e);
+        dirty.current = true;
+        setSave({ status: 'error' });
+        return false;
+      }
+    }
+    // live site: only the rows that changed since the database last had them
+    const d = diffTrees(baseRef.current, treeRef.current);
+    if (isEmptyDiff(d)) {
+      dirty.current = false;
+      setSave((s) => (s.status === 'saved' ? s : { status: 'saved', at: new Date() }));
+      return true;
+    }
+    if (readOnly) return false;
+    saving.current = true;
     dirty.current = false;
     setSave({ status: 'saving' });
     try {
-      await storage.saveTree(treeRef.current);
+      await saveDiff(cloud.id, d);
+      baseRef.current = applyDiff(baseRef.current, d);
+      dirty.current = !isEmptyDiff(diffTrees(baseRef.current, treeRef.current!));
       setSave({ status: dirty.current ? 'dirty' : 'saved', at: new Date() });
+      if (reloadPending.current) {
+        reloadPending.current = false;
+        sendOp({ type: 'reload' });
+      }
+      return true;
     } catch (e) {
       console.error(e);
       dirty.current = true;
       setSave({ status: 'error' });
+      return false;
+    } finally {
+      saving.current = false;
     }
-  }, []);
+  }, [cloud, readOnly, sendOp]);
 
   useEffect(() => {
     const id = window.setInterval(saveNow, AUTOSAVE_MS);
@@ -151,27 +287,29 @@ function Board() {
   const updatePerson = useCallback(
     (id: string, fn: (p: Person) => void) => {
       const cur = treeRef.current;
-      if (!cur?.people[id]) return;
+      if (readOnly || !cur?.people[id]) return;
       const p = structuredClone(cur.people[id]);
       fn(p);
       commit({ ...cur, people: { ...cur.people, [id]: p } });
-      sendOp({ type: 'person', person: p });
+      share({ type: 'person', person: p });
     },
-    [commit, sendOp],
+    [commit, share, readOnly],
   );
 
   const addPerson = useCallback(
     (p: Person) => {
+      if (readOnly) return;
       const cur = treeRef.current!;
       commit({ ...cur, people: { ...cur.people, [p.id]: p } });
-      sendOp({ type: 'person', person: p });
+      share({ type: 'person', person: p });
     },
-    [commit, sendOp],
+    [commit, share, readOnly],
   );
 
   /** Change templates and/or several people at once (only changed people are sent to collaborators). */
   const updateBoard = useCallback(
     (fn: (t: Tree) => void) => {
+      if (readOnly) return;
       const cur = treeRef.current!;
       const draft: Tree = { ...cur, people: structuredClone(cur.people), templates: structuredClone(cur.templates ?? []) };
       fn(draft);
@@ -179,19 +317,22 @@ function Board() {
       const people = { ...cur.people };
       changed.forEach((p) => (people[p.id] = p));
       commit({ ...cur, people, templates: draft.templates });
-      sendOp({ type: 'bulk', people: changed, templates: draft.templates ?? [] });
+      share({ type: 'bulk', people: changed, templates: draft.templates ?? [] });
     },
-    [commit, sendOp],
+    [commit, share, readOnly],
   );
 
   const updateRelationships = useCallback(
     (fn: (r: Relationship[]) => Relationship[]) => {
+      if (readOnly) return;
       const cur = treeRef.current!;
       const relationships = fn(cur.relationships);
+      const d = diffList(cur.relationships, relationships);
+      if (!d.upsert.length && !d.remove.length) return;
       commit({ ...cur, relationships });
-      sendOp({ type: 'relationships', relationships });
+      share({ type: 'rels', ...d });
     },
-    [commit, sendOp],
+    [commit, share, readOnly],
   );
 
   const updateRoute = useCallback(
@@ -209,20 +350,22 @@ function Board() {
 
   const deletePerson = useCallback(
     (id: string) => {
+      if (readOnly) return;
       const cur = treeRef.current!;
       const victim = cur.people[id];
       const { [id]: _gone, ...people } = cur.people;
       const relationships = cur.relationships.filter((r) =>
         r.kind === 'parent' ? r.parentId !== id && r.childId !== id : r.aId !== id && r.bId !== id,
       );
+      const removedRels = cur.relationships.filter((r) => !relationships.includes(r)).map((r) => r.id);
       commit({ ...cur, people, relationships });
-      sendOp({ type: 'person-delete', id });
-      sendOp({ type: 'relationships', relationships });
+      share({ type: 'person-delete', id });
+      if (removedRels.length) share({ type: 'rels', upsert: [], remove: removedRels });
       victim?.documents.forEach((d) => d.fileId && storage.deleteFile(d.fileId));
       setOpenPersonId(null);
       updatePresence({ openPersonId: null, field: null });
     },
-    [commit, sendOp, updatePresence],
+    [commit, share, updatePresence, readOnly],
   );
 
   const leaveGuard = useRef<(() => boolean) | null>(null);
@@ -399,15 +542,33 @@ function Board() {
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
 
+  /** Replace the whole board (import / restore from a backup). Live site: saved at once, then everyone reloads. */
+  const replaceTree = useCallback(
+    async (t: Tree) => {
+      if (readOnly) return;
+      openPerson(null);
+      commit(t);
+      if (!cloud) return void sendOp({ type: 'tree', tree: t });
+      reloadPending.current = true; // sent to everyone after the save succeeds (now, or on the next autosave)
+      if (!(await saveNow())) alert("The tree was replaced here, but saving it failed. It will keep trying; don't close this tab yet.");
+    },
+    [commit, sendOp, openPerson, cloud, saveNow, readOnly],
+  );
+
   const importInput = useRef<HTMLInputElement>(null);
   const doImport = async (f: File | undefined) => {
     if (!f) return;
-    if (!confirm('Replace the current tree with this file? (Export first if you want a backup.)')) return;
     try {
-      const t = await importTree(f);
-      commit(t);
-      sendOp({ type: 'tree', tree: t });
-      openPerson(null);
+      const ok = await confirmAction({
+        title: cloud ? 'Replace the shared family tree for everyone?' : 'Replace the current tree with this file?',
+        message: cloud
+          ? 'Everyone will see the cards from this file instead of the current ones. A backup of the current tree is saved in this browser first (Advanced → Templates & backups → Backups).'
+          : 'A backup of the current tree is saved in this browser first.',
+        confirmLabel: 'Replace the tree',
+      });
+      if (!ok) return;
+      await backupNow(treeRef.current!, `Before importing "${f.name}"`);
+      await replaceTree(await importTree(f));
       setTimeout(() => rf.fitView({ duration: 400 }), 50);
     } catch (e) {
       alert(String(e));
@@ -415,16 +576,6 @@ function Board() {
       if (importInput.current) importInput.current.value = '';
     }
   };
-
-  /** Replace the whole board (restore from a backup). */
-  const replaceTree = useCallback(
-    (t: Tree) => {
-      commit(t);
-      sendOp({ type: 'tree', tree: t });
-      openPerson(null);
-    },
-    [commit, sendOp, openPerson],
-  );
 
   const ctx: BoardCtx | null =
     tree && me
@@ -511,8 +662,14 @@ function Board() {
               ❔ <span className="label">View tutorial</span>
             </button>
             <span className="sep" />
-            <SaveIndicator save={save} onSave={saveNow} />
+            <SaveIndicator save={save} onSave={saveNow} link={cloud ? link : 'live'} readOnly={readOnly} />
           </Panel>
+
+          {cloud && Object.keys(ctx.tree.people).length === 0 && (
+            <Panel position="top-center" className="empty-hint">
+              The family tree is empty. {readOnly ? 'Cards appear here as others add them.' : 'Click "+ New card" to add the first person.'}
+            </Panel>
+          )}
 
           <Panel position="top-right" className="people-online" style={{ marginRight: openPersonId ? 440 : 15 }}>
             {peers.map((p) => (
@@ -563,6 +720,7 @@ function Board() {
         ))}
       </datalist>
 
+      {cloud && !readOnly && <LocalCardsOffer />}
       {relDialog && <RelationshipDialog key={JSON.stringify(relDialog)} state={relDialog} onClose={() => setRelDialog(null)} />}
       {photoOpen && <PhotoImportDialog onCreate={createFromPhoto} onClose={() => setPhotoOpen(false)} />}
       <ConfirmHost />
@@ -582,7 +740,18 @@ function Board() {
   );
 }
 
-function SaveIndicator({ save, onSave }: { save: SaveState; onSave: () => void }) {
+function SaveIndicator({ save, onSave, link, readOnly }: { save: SaveState; onSave: () => void; link: LinkStatus; readOnly: boolean }) {
+  if (readOnly)
+    return (
+      <span className="save save-saved" title="You can look at the tree but not change it. Ask the tree's owner if you need to edit.">
+        View only
+      </span>
+    );
+  const offline = link === 'offline' && (
+    <span className="link-offline" role="status" title="Live updates paused. Your changes are still saved; others will see them when the connection is back.">
+      ⚠ Reconnecting…
+    </span>
+  );
   const label =
     save.status === 'saving'
       ? 'Saving…'
@@ -594,8 +763,11 @@ function SaveIndicator({ save, onSave }: { save: SaveState; onSave: () => void }
             ? `Saved ${save.at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`
             : 'All changes saved';
   return (
-    <button className={`save save-${save.status}`} onClick={onSave} title="Autosaves every 15 seconds. Click to save now.">
-      {label}
-    </button>
+    <>
+      <button className={`save save-${save.status}`} onClick={onSave} title="Autosaves every 15 seconds. Click to save now.">
+        {label}
+      </button>
+      {offline}
+    </>
   );
 }

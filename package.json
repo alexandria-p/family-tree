@@ -9,7 +9,9 @@
     "prebuild": "node scripts/copy-ocr-assets.mjs",
     "build": "tsc -p . && vite build",
     "preview": "vite preview",
-    "tutorial:screenshots": "node scripts/tutorial-screenshots.cjs"
+    "tutorial:screenshots": "node scripts/tutorial-screenshots.cjs",
+    "dev:demo": "vite --mode demo",
+    "predev:demo": "node scripts/copy-ocr-assets.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",

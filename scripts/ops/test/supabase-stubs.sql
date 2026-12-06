@@ -24,3 +24,13 @@ grant usage on schema public to anon, authenticated, service_role;
 do $$ begin
   if not exists (select from pg_publication where pubname = 'supabase_realtime') then create publication supabase_realtime; end if;
 end $$;
+-- Realtime's messages table and topic() (authorisation for private channels checks policies on it).
+create schema if not exists realtime;
+create table if not exists realtime.messages (id bigserial primary key, topic text not null, extension text not null, payload jsonb, event text, private boolean default false, inserted_at timestamptz default now());
+alter table realtime.messages enable row level security;
+create or replace function realtime.topic() returns text language sql stable as
+  $$ select nullif(current_setting('realtime.topic', true), '') $$;
+grant usage on schema realtime to anon, authenticated, service_role;
+grant select, insert on realtime.messages to authenticated;
+grant all on realtime.messages to service_role;
+grant usage, select on sequence realtime.messages_id_seq to authenticated, service_role;

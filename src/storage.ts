@@ -3,8 +3,10 @@ import { useEffect, useState } from 'react';
 import type { Tree } from './types';
 
 /**
- * Storage backend. The mockup uses the browser's IndexedDB (nothing leaves the
- * device). A cloud backend (e.g. Supabase) can implement the same interface.
+ * Storage backend. The live site uses the shared tree in Supabase (src/cloud.ts): the tree is loaded and
+ * saved there by App, and `storage` is switched to the Supabase file bucket with useCloudFiles().
+ * The browser's IndexedDB is used only for the local demo (development / tutorial screenshots), for the
+ * automatic local backups below, and to find cards saved in this browser before the tree was shared.
  */
 export interface StorageAdapter {
   loadTree(): Promise<Tree | null>;
@@ -31,13 +33,32 @@ export const localStorageAdapter: StorageAdapter = {
   },
   async deleteFile(id) {
     await del(`file:${id}`, store);
+  },
+};
+
+let active: StorageAdapter = localStorageAdapter;
+
+/** The current backend. Files are read and written through this (local demo: IndexedDB; live site: Supabase bucket). */
+export const storage: StorageAdapter = {
+  loadTree: () => active.loadTree(),
+  saveTree: (t) => active.saveTree(t),
+  putFile: (id, b) => active.putFile(id, b),
+  getFile: (id) => active.getFile(id),
+  async deleteFile(id) {
+    await active.deleteFile(id);
     const url = urlCache.get(id);
     if (url) URL.revokeObjectURL(url);
     urlCache.delete(id);
   },
 };
 
-export const storage: StorageAdapter = localStorageAdapter;
+/** Store files in the shared tree's bucket. The tree itself is never saved to the browser in this mode. */
+export function setCloudFiles(files: Pick<StorageAdapter, 'putFile' | 'getFile' | 'deleteFile'>) {
+  const refuse = async () => {
+    throw new Error('The shared tree is saved to the database, not this browser.');
+  };
+  active = { loadTree: refuse, saveTree: refuse, ...files };
+}
 
 // ---------- object URL cache for displaying stored files ----------
 
@@ -94,12 +115,13 @@ const blobToDataUrl = (b: Blob) =>
     r.readAsDataURL(b);
   });
 
-export async function exportTree(tree: Tree): Promise<Blob> {
+/** `from`: where to read files (default: the current backend). */
+export async function exportTree(tree: Tree, from: Pick<StorageAdapter, 'getFile'> = storage): Promise<Blob> {
   const files: Record<string, string> = {};
   for (const p of Object.values(tree.people)) {
     for (const d of p.documents) {
       if (!d.fileId) continue;
-      const blob = await storage.getFile(d.fileId);
+      const blob = await from.getFile(d.fileId);
       if (blob) files[d.fileId] = await blobToDataUrl(blob);
     }
   }

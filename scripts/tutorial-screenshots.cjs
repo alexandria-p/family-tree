@@ -22,7 +22,8 @@ const HL_CSS = `.tut-hl { outline: 3px solid #e8590c !important; outline-offset:
 
 async function main() {
   fs.mkdirSync(OUT, { recursive: true });
-  if (!process.argv.includes('--no-build')) execSync('npm run build', { cwd: ROOT, stdio: 'inherit' });
+  // the local demo build (.env.demo): example tree, no sign-in — screenshots never touch the real database
+  if (!process.argv.includes('--no-build')) execSync('npm run build -- --mode demo', { cwd: ROOT, stdio: 'inherit' });
   const server = spawn('npx', ['vite', 'preview', '--host', '127.0.0.1', '--port', String(PORT), '--strictPort', '--bypass-lock'], { cwd: ROOT, stdio: 'ignore' });
   try {
     await waitFor(URL);
