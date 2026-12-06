@@ -48,8 +48,18 @@ select pg_temp.expect(pg_temp.fails($$insert into public.tree_members values ('1
 update public.trees set name = 'Hacked';
 select pg_temp.expect((select name from public.trees) = 'Test tree', 'editor cannot rename tree');
 select pg_temp.expect((select count(*) from public.profiles where name = 'Owner') = 1, 'tree-mates can read profiles');
-insert into storage.objects (bucket_id, name) values ('tree-files', '11111111-1111-1111-1111-111111111111/f1');
+-- preferences: only your own, and only a small object
+update public.profiles set settings = '{"documentsOpen":false}' where name = 'Owner';
+select pg_temp.expect((select settings from public.profiles where name = 'Owner') = '{}'::jsonb, 'cannot change someone else''s preferences');
+insert into public.profiles (id, name) values (auth.uid(), 'Editor');
+update public.profiles set settings = '{"documentsOpen":false}' where id = auth.uid();
+select pg_temp.expect((select settings->>'documentsOpen' from public.profiles where id = auth.uid()) = 'false', 'saves own preferences');
+select pg_temp.expect(pg_temp.fails($$update public.profiles set settings = '[1]' where id = auth.uid()$$), 'preferences must be an object');
+select pg_temp.expect(pg_temp.fails($$update public.profiles set settings = jsonb_build_object('x', repeat('a', 9000)) where id = auth.uid()$$), 'preferences must be small');
+insert into storage.objects (bucket_id, name, metadata) values ('tree-files', '11111111-1111-1111-1111-111111111111/f1', '{"size": 1234}');
 select pg_temp.expect(true, 'editor uploads a file into the tree folder');
+select pg_temp.expect(public.storage_used() = 1234, 'members see how much file storage is used');
+select pg_temp.expect((select file_size_limit from storage.buckets where id = 'tree-files') = 52428800, 'files can be up to 50 MB');
 
 -- Viewer: reads, can't write
 select pg_temp.act_as('00000000-0000-0000-0000-00000000000c');
@@ -72,6 +82,7 @@ select pg_temp.expect(pg_temp.fails($$insert into public.people (tree_id, id, da
 select pg_temp.expect(pg_temp.fails($$insert into public.tree_members values ('11111111-1111-1111-1111-111111111111','00000000-0000-0000-0000-00000000000d','owner')$$), 'outsider cannot add themselves as a member');
 select pg_temp.expect(pg_temp.fails($$insert into storage.objects (bucket_id, name) values ('tree-files','11111111-1111-1111-1111-111111111111/evil')$$), 'outsider cannot upload files');
 select pg_temp.expect(pg_temp.fails($$insert into storage.objects (bucket_id, name) values ('tree-files','not-a-tree/evil')$$), 'files outside a tree folder are refused');
+select pg_temp.expect(public.storage_used() is null, 'outsider is not told how much storage is used');
 select pg_temp.expect(pg_temp.fails($$select * from public.heartbeat$$), 'signed-in users cannot read the heartbeat table');
 select pg_temp.expect(pg_temp.fails($$insert into public.profiles (id, name) values ('00000000-0000-0000-0000-00000000000a','Spoof')$$), 'cannot write someone else''s profile');
 
@@ -100,6 +111,7 @@ select pg_temp.expect((select count(*) from realtime.messages) = 0, 'other chann
 reset role; set role anon; select set_config('request.jwt.claim.sub', '', false);
 select set_config('realtime.topic', 'tree:11111111-1111-1111-1111-111111111111', false);
 select pg_temp.expect(pg_temp.fails($$select * from realtime.messages$$), 'signed-out users cannot use live updates');
+select pg_temp.expect(pg_temp.fails($$select public.storage_used()$$), 'signed-out users cannot ask how much storage is used');
 reset role;
 
 -- Owner: can't remove the last owner; can remove an editor

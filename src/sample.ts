@@ -11,8 +11,9 @@ export function sampleTree(): Tree {
     firstName: 'Edith', surname: 'Whitmore', maidenName: 'Hale', gender: 'female',
     birth: { year: 1883 }, death: { day: 14, month: 2, year: 1919 },
     jobs: [{ id: uid(), title: 'Seamstress', start: { year: 1898, estimated: true }, end: { year: 1904 } }],
+    sections: [{ id: uid(), title: 'Marriage', text: "Married Arthur Whitmore at St Mary's Church in 1903." }],
     documents: [
-      { id: uid(), name: 'Death certificate (original held by Aunt June)', date: { year: 1919 }, section: 'Certificates', addedAt: new Date().toISOString() },
+      { id: uid(), name: 'Death certificate (original held by Aunt June)', date: { year: 1919 }, section: '', addedAt: new Date().toISOString() },
     ],
   });
   const dischargeId = uid();
@@ -27,7 +28,7 @@ export function sampleTree(): Tree {
     ],
   };
   const arthur = p(1, 0, {
-    firstName: 'Arthur', middleName: 'James', surname: 'Whitmore', gender: 'male',
+    firstName: 'Arthur', middleName: 'James', knownAs: 'Art', surname: 'Whitmore', gender: 'male',
     birth: { year: 1880, estimated: true }, death: { year: 1944 },
     jobs: [{ id: uid(), title: 'Coal miner', start: { year: 1895, estimated: true }, end: {} }],
     sections: [

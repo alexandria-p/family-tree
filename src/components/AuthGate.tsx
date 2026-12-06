@@ -1,4 +1,7 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { LimitedInput } from './Limited';
+import { LIMIT } from '../limits';
+import { loadPrefs } from '../prefs';
 import type { Session } from '@supabase/supabase-js';
 import { PEER_COLORS, type Me } from '../collab';
 import { uid } from '../model';
@@ -28,8 +31,9 @@ export function AuthGate({ children }: { children: ReactNode }) {
     setReady(false);
     (async () => {
       const u = session.user;
-      const { data } = await supabase.from('profiles').select('name, initials, color').eq('id', u.id).maybeSingle();
+      const { data } = await supabase.from('profiles').select('name, initials, color, settings').eq('id', u.id).maybeSingle();
       if (!alive) return;
+      loadPrefs(data?.settings);
       const name = data?.name || (u.user_metadata?.name as string) || '';
       const me: Me = {
         id: uid(), // per tab, so two tabs of the same person show as two cursors
@@ -120,6 +124,7 @@ function LoginScreen({ onSignedIn, demo }: { onSignedIn: (password: string) => v
           <label htmlFor="login-name">Name or username</label>
           <input
             id="login-name"
+            maxLength={LIMIT.email}
             autoComplete="username"
             autoCapitalize="none"
             autoFocus
@@ -133,6 +138,7 @@ function LoginScreen({ onSignedIn, demo }: { onSignedIn: (password: string) => v
           <label htmlFor="login-password">Password</label>
           <input
             id="login-password"
+            maxLength={LIMIT.password}
             type="password"
             autoComplete="current-password"
             required
@@ -196,11 +202,11 @@ function ChangePasswordScreen({ previous }: { previous: string }) {
         </p>
         <div className="field">
           <label htmlFor="new-pw">New password</label>
-          <input id="new-pw" type="password" autoComplete="new-password" autoFocus required value={pw} onChange={(e) => setPw(e.target.value)} />
+          <LimitedInput max={LIMIT.password} id="new-pw" type="password" autoComplete="new-password" autoFocus required value={pw} onChange={(e) => setPw(e.target.value)} />
         </div>
         <div className="field">
           <label htmlFor="new-pw2">Type it again</label>
-          <input id="new-pw2" type="password" autoComplete="new-password" required value={pw2} onChange={(e) => setPw2(e.target.value)} />
+          <input id="new-pw2" maxLength={LIMIT.password} type="password" autoComplete="new-password" required value={pw2} onChange={(e) => setPw2(e.target.value)} />
         </div>
         {error && (
           <p className="auth-error" role="alert">

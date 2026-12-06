@@ -60,9 +60,11 @@ export function LocalCardsOffer() {
       // files first, so the cards never point at a file that isn't uploaded
       for (const p of people)
         for (const d of p.documents) {
-          if (!d.fileId) continue;
-          const blob = await localStorageAdapter.getFile(d.fileId);
-          if (blob) await storage.putFile(d.fileId, blob);
+          for (const id of [d.fileId, d.thumbId]) {
+            if (!id) continue;
+            const blob = await localStorageAdapter.getFile(id);
+            if (blob) await storage.putFile(id, blob);
+          }
         }
       // place them to the right of the cards already on the board
       const xs = Object.values(tree.people).map((p) => p.position.x);
@@ -71,7 +73,7 @@ export function LocalCardsOffer() {
       for (const p of people) if (!taken.has(p.id)) addPerson({ ...p, position: { x: p.position.x + dx, y: p.position.y } } as Person);
       const haveRels = new Set(tree.relationships.map((r) => r.id));
       const rels: Relationship[] = found.relationships.filter((r) => !haveRels.has(r.id));
-      if (rels.length) updateRelationships((rs) => [...rs, ...rels]);
+      if (rels.length) updateRelationships((rs) => [...rs, ...rels], { place: false });
       const haveTpl = new Set((tree.templates ?? []).map((t) => t.id));
       const tpls: SectionTemplate[] = (found.templates ?? []).filter((t) => !haveTpl.has(t.id));
       if (tpls.length) updateBoard((t) => void (t.templates = [...(t.templates ?? []), ...tpls]));

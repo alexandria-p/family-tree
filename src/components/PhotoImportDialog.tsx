@@ -1,6 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
+import { LimitedInput } from './Limited';
+import { LIMIT } from '../limits';
 import { useBoard } from '../context';
-import { allSectionTitles, formatDate } from '../model';
+import { allSectionTitles, displayName, formatDate } from '../model';
 import { sanitizeUpload } from '../images';
 import {
   TARGET_LABELS,
@@ -12,12 +14,19 @@ import {
   type Assignment,
   type OcrRow,
   type ParsedRecord,
+  relationOf,
+  type Relative,
   type Target,
 } from '../ocr';
 import type { Gender } from '../types';
 import { FuzzyDateInput } from './FuzzyDateInput';
+import { loadHandwritingReader, READER_DOWNLOAD_MB, readerDownloadedHere, readerState } from '../handwriting';
 
-type Step = 'pick' | 'match' | 'check';
+/** "Don't show this again" on the download notice (this device only: the download is per device too). */
+const WARNED_KEY = 'ft-handwriting-download-ok';
+const needsDownloadNotice = () => !readerDownloadedHere() && localStorage.getItem(WARNED_KEY) !== '1';
+
+type Step = 'download' | 'pick' | 'match' | 'check';
 
 /** One colour per kind of field, used for the row outlines on the photo. */
 function targetColor(t: Target): string {
@@ -25,7 +34,7 @@ function targetColor(t: Target): string {
   if (t.startsWith('section:')) return '#0c8599';
   return (
     {
-      fullName: '#7048e8', firstName: '#7048e8', middleName: '#9775fa', surname: '#5f3dc4',
+      fullName: '#7048e8', firstName: '#7048e8', middleName: '#9775fa', knownAs: '#be4bdb', surname: '#5f3dc4',
       maidenName: '#d6336c', gender: '#e67700', birth: '#2f9e44', death: '#495057', job: '#845422',
     } as Record<string, string>
   )[t];
@@ -41,8 +50,21 @@ const targetLabel = (t: Target) =>
 export function PhotoImportDialog({ onCreate, onClose }: { onCreate: (r: ParsedRecord) => void; onClose: () => void }) {
   const { tree } = useBoard();
   const input = useRef<HTMLInputElement>(null);
-  const [step, setStep] = useState<Step>('pick');
+  // The first time, explain the download (and suggest Wi-Fi) before anything is fetched
+  const [step, setStep] = useState<Step>(() => (needsDownloadNotice() ? 'download' : 'pick'));
+  const [dontShow, setDontShow] = useState(false);
+  const reader = useSyncExternalStore(readerState.subscribe, readerState.get);
+  // start loading the reader while the photo is being chosen, unless the notice is still to be read
+  useEffect(() => {
+    if (step !== 'download') loadHandwritingReader().catch(() => {});
+  }, [step]);
+  const acceptDownload = () => {
+    if (dontShow) localStorage.setItem(WARNED_KEY, '1');
+    setStep('pick');
+  };
   const [image, setImage] = useState<{ url: string; w: number; h: number } | null>(null);
+  /** the part of the photo shown: the card, once it's been found */
+  const [view, setView] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
   const [progress, setProgress] = useState<{ p: number; status: string } | null>(null);
   const [rows, setRows] = useState<OcrRow[]>([]);
   const [assign, setAssign] = useState<Record<string, Assignment>>({});
@@ -75,12 +97,14 @@ export function PhotoImportDialog({ onCreate, onClose }: { onCreate: (r: ParsedR
       img.src = url;
     });
     setImage({ url, ...dims });
+    setView(null);
     setStep('match');
     setRows([]);
     setSelected(null);
     setProgress({ p: 0, status: 'starting' });
     try {
-      const { rows } = await recognizeRows(blob, (p, status) => setProgress({ p, status }));
+      const { rows, prepared } = await recognizeRows(blob, (p, status) => setProgress({ p, status }));
+      if (prepared) setView(prepared.crop);
       setRows(rows);
       setAssign(autoAssign(rows));
       if (!rows.length) setError('No writing was found in this photo. Try a sharper, brighter photo, or type the details in.');
@@ -94,6 +118,13 @@ export function PhotoImportDialog({ onCreate, onClose }: { onCreate: (r: ParsedR
 
   const setTarget = (id: string, target: Target) => setAssign((a) => ({ ...a, [id]: { ...a[id], target } }));
   const setValue = (id: string, value: string) => setAssign((a) => ({ ...a, [id]: { ...a[id], value } }));
+  /** Swap a row's two readings (handwriting reader ↔ first reading) and match the row again. */
+  const swapReading = (id: string) => {
+    const next = rows.map((r) => (r.id === id && r.firstReading ? { ...r, text: r.firstReading, firstReading: r.text } : r));
+    setRows(next);
+    const again = autoAssign(next)[id];
+    if (again) setAssign((a) => ({ ...a, [id]: again }));
+  };
 
   const selectRow = (id: string) => {
     setSelected(id);
@@ -102,10 +133,36 @@ export function PhotoImportDialog({ onCreate, onClose }: { onCreate: (r: ParsedR
     el?.querySelector('select')?.focus();
   };
 
+  // cards already on the board with the same first name and surname (or maiden name)
+  const matchesFor = (x: Relative) => {
+    const f = x.firstName.trim().toLowerCase();
+    const sur = [x.surname, x.maidenName].map((v) => v.trim().toLowerCase()).filter(Boolean);
+    if (!f || !sur.length) return [];
+    return Object.values(tree.people).filter(
+      (p) => p.firstName.trim().toLowerCase() === f && [p.surname, p.maidenName].some((v) => sur.includes(v.trim().toLowerCase())),
+    );
+  };
+
   const goCheck = () => {
-    setRec(rows.length ? buildRecord(rows, assign) : emptyRecord());
+    const r = rows.length ? buildRecord(rows, assign) : emptyRecord();
+    // someone already on the board? connect to them rather than making a second card
+    r.relatives = r.relatives.map((x) => {
+      const m = matchesFor(x);
+      return m.length === 1 ? { ...x, action: 'existing', existingId: m[0].id } : x;
+    });
+    setRec(r);
     setStep('check');
   };
+
+  const setRel = (i: number, patch: Partial<Relative>) =>
+    setRec((r) => (r ? { ...r, relatives: r.relatives.map((x, n) => (n === i ? { ...x, ...patch } : x)) } : r));
+  const thisName = rec ? [rec.firstName, rec.surname].filter(Boolean).join(' ') || 'this person' : '';
+  const roleText = (x: Relative) =>
+    x.role === 'spouse' ? `married to ${thisName}`
+    : x.role === 'partner' ? `partner of ${thisName}`
+    : x.role === 'parent' ? `parent of ${thisName}`
+    : x.role === 'child' ? `child of ${thisName}`
+    : `no line drawn (brothers and sisters are joined through a parent card); a note says they're ${thisName}'s ${x.label.toLowerCase().replace(/s$/, '')}`;
 
   const set = (patch: Partial<ParsedRecord>) => setRec((r) => (r ? { ...r, ...patch } : r));
 
@@ -113,21 +170,48 @@ export function PhotoImportDialog({ onCreate, onClose }: { onCreate: (r: ParsedR
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="modal wide photo-import">
         <h2>New card from a photo</h2>
-        <ol className="steps">
+        <ol className="steps" hidden={step === 'download'}>
           <li className={step === 'pick' ? 'on' : ''}>1. Choose photo</li>
           <li className={step === 'match' ? 'on' : ''}>2. Match rows to fields</li>
           <li className={step === 'check' ? 'on' : ''}>3. Check details</li>
         </ol>
         <input ref={input} type="file" accept="image/*" hidden onChange={(e) => pick(e.target.files?.[0])} />
 
+        {step === 'download' && (
+          <div className="download-notice">
+            <div className="download-icon" aria-hidden="true">
+              📶
+            </div>
+            <div>
+              <h3>Use Wi-Fi if you can</h3>
+              <p>
+                To read handwriting, this needs to download a text reader to your device first: about {READER_DOWNLOAD_MB} MB, the first
+                time only. After that it's kept on this device and starts quickly.
+              </p>
+              <p className="muted small">
+                Everything is read on your device: the photo and its text aren't sent anywhere. If you'd rather not download it now,
+                click Cancel.
+              </p>
+              <label className="check">
+                <input type="checkbox" checked={dontShow} onChange={(e) => setDontShow(e.target.checked)} /> Don't show this again
+              </label>
+            </div>
+          </div>
+        )}
+
         {step === 'pick' && (
           <div className="ocr-layout">
             <div>
+              <ReaderStatus status={reader.status} p={reader.p} />
               <button className="dropzone" onClick={() => input.current?.click()}>
                 📷 Choose photo
               </button>
               <p className="muted small">
                 The text is read on this device, and the photo is <strong>not saved</strong>.
+              </p>
+              <p className="muted small">
+                Tip: take the photo straight on, in good light, with the whole card in view. The background around the card is
+                cropped away automatically. Neat capitals read best.
               </p>
             </div>
             <FormatGuide />
@@ -137,37 +221,69 @@ export function PhotoImportDialog({ onCreate, onClose }: { onCreate: (r: ParsedR
         {step === 'match' && image && (
           <div className="ocr-layout">
             <div className="ocr-left">
-              <div className="photo-wrap">
-                <img src={image.url} alt="Your photo" className="ocr-photo" />
-                {rows.map((r) => {
-                  const a = assign[r.id];
-                  const style = {
-                    left: `${(r.bbox.x0 / image.w) * 100}%`,
-                    top: `${(r.bbox.y0 / image.h) * 100}%`,
-                    width: `${((r.bbox.x1 - r.bbox.x0) / image.w) * 100}%`,
-                    height: `${((r.bbox.y1 - r.bbox.y0) / image.h) * 100}%`,
-                    '--c': targetColor(a?.target ?? 'ignore'),
-                  } as CSSProperties;
-                  return (
-                    <button
-                      key={r.id}
-                      className={'row-box' + (selected === r.id ? ' on' : '') + (a?.target === 'ignore' ? ' ignored' : '')}
-                      style={style}
-                      onClick={() => selectRow(r.id)}
-                      title={`"${r.text}": click to choose where it goes`}
-                      aria-label={`Row: ${r.text}`}
-                      data-label={targetLabel(a?.target ?? 'ignore')}
+              {(() => {
+                // show just the card (zoomed in) once it's been found; the whole photo until then
+                const v = view ?? { x: 0, y: 0, w: image.w, h: image.h };
+                return (
+                  <div
+                    className="photo-wrap"
+                    style={{ aspectRatio: `${v.w} / ${v.h}`, width: `min(100%, ${Math.round((460 * v.w) / v.h)}px)` }}
+                  >
+                    <img
+                      src={image.url}
+                      alt="Your photo"
+                      className="ocr-photo"
+                      style={{
+                        width: `${(image.w / v.w) * 100}%`,
+                        left: `${(-v.x / v.w) * 100}%`,
+                        top: `${(-v.y / v.h) * 100}%`,
+                      }}
                     />
-                  );
-                })}
-              </div>
+                    {rows.map((r) => {
+                      const a = assign[r.id];
+                      const ignored = (a?.target ?? 'ignore') === 'ignore';
+                      const style = {
+                        left: `${((r.bbox.x0 - v.x) / v.w) * 100}%`,
+                        top: `${((r.bbox.y0 - v.y) / v.h) * 100}%`,
+                        width: `${((r.bbox.x1 - r.bbox.x0) / v.w) * 100}%`,
+                        height: `${((r.bbox.y1 - r.bbox.y0) / v.h) * 100}%`,
+                        '--c': targetColor(a?.target ?? 'ignore'),
+                      } as CSSProperties;
+                      return (
+                        <button
+                          key={r.id}
+                          className={
+                            'row-box' +
+                            (selected === r.id ? ' on' : '') +
+                            (ignored ? ' ignored' : '') +
+                            // label beside the row (cards usually have room on the right); inside it when there isn't
+                            ((r.bbox.x1 - v.x) / v.w > 0.78 ? ' label-in' : '')
+                          }
+                          style={style}
+                          onClick={() => selectRow(r.id)}
+                          title={`"${r.text}": tap to choose where it goes`}
+                          aria-label={`Row: ${r.text}`}
+                          data-label={ignored ? undefined : targetLabel(a!.target)}
+                        />
+                      );
+                    })}
+                  </div>
+                );
+              })()}
               {progress && (
                 <div className="progress">
                   <div className="bar" style={{ width: `${Math.round(progress.p * 100)}%` }} />
-                  <span>
-                    {progress.status === 'recognizing text' ? 'Reading text' : 'Loading text reader'}… {Math.round(progress.p * 100)}%
+                  <span className="progress-label">
+                    <span className="spinner small-spinner" aria-hidden="true" />
+                    {progressLabel(progress.status)}… {Math.round(progress.p * 100)}%
                   </span>
                 </div>
+              )}
+              {progress?.status === 'loading handwriting reader' && (
+                <p className="muted small">
+                  The handwriting reader is loading. The first time takes a little longer (it downloads about {READER_DOWNLOAD_MB} MB);
+                  after that it's quick.
+                </p>
               )}
               {!progress && (
                 <button className="link" onClick={() => input.current?.click()}>
@@ -218,7 +334,7 @@ export function PhotoImportDialog({ onCreate, onClose }: { onCreate: (r: ParsedR
                         </select>
                       </div>
                       {isSection && (
-                        <input
+                        <LimitedInput max={LIMIT.title}
                           list="photo-section-titles"
                           className="section-title-input"
                           placeholder="Section title, e.g. Place of birth"
@@ -227,7 +343,18 @@ export function PhotoImportDialog({ onCreate, onClose }: { onCreate: (r: ParsedR
                           aria-label="Section title"
                         />
                       )}
-                      <input value={a.value} onChange={(e) => setValue(r.id, e.target.value)} aria-label="Text" />
+                      {isSection && relationOf(a.target.slice(8)) && (
+                        <div className="muted small">→ becomes a card of their own, connected to this person</div>
+                      )}
+                      <LimitedInput max={LIMIT.paragraph} value={a.value} onChange={(e) => setValue(r.id, e.target.value)} aria-label="Text" />
+                      {r.firstReading && (
+                        <div className="muted small other-reading">
+                          Other reading: “{r.firstReading}”{' '}
+                          <button type="button" className="link" onClick={() => swapReading(r.id)}>
+                            Use this instead
+                          </button>
+                        </div>
+                      )}
                       {date && <div className="muted small">→ {formatDate(date)}</div>}
                       {isDate && a.value && !date && (
                         <div className="warning small">Couldn't read a date here. Fix the text, e.g. 12 March 1891.</div>
@@ -248,34 +375,49 @@ export function PhotoImportDialog({ onCreate, onClose }: { onCreate: (r: ParsedR
         {step === 'check' && rec && (
           <div className="check-step">
             <p className="muted small">Check the details and fix anything that's wrong. You can add more after the card is made.</p>
+            {(() => {
+              const same = matchesFor({ firstName: rec.firstName, surname: rec.surname, maidenName: rec.maidenName } as Relative);
+              return same.length > 0 ? (
+                <p className="warning small">
+                  {same.map(displayName).join(', ')} {same.length === 1 ? 'is' : 'are'} already on the board. If this is the same
+                  person, cancel and add the details to {same.length === 1 ? 'that card' : 'their card'} instead.
+                </p>
+              ) : null;
+            })()}
             <div className="row2">
               <div className="field">
                 <label>First name</label>
-                <input value={rec.firstName} onChange={(e) => set({ firstName: e.target.value })} />
+                <LimitedInput max={LIMIT.name} value={rec.firstName} onChange={(e) => set({ firstName: e.target.value })} />
               </div>
               <div className="field">
                 <label>Middle name(s)</label>
-                <input value={rec.middleName} onChange={(e) => set({ middleName: e.target.value })} />
+                <LimitedInput max={LIMIT.name} value={rec.middleName} onChange={(e) => set({ middleName: e.target.value })} />
               </div>
             </div>
             <div className="row2">
               <div className="field">
                 <label>Surname</label>
-                <input value={rec.surname} onChange={(e) => set({ surname: e.target.value })} />
+                <LimitedInput max={LIMIT.name} value={rec.surname} onChange={(e) => set({ surname: e.target.value })} />
               </div>
               <div className="field">
                 <label>Maiden name</label>
-                <input value={rec.maidenName} onChange={(e) => set({ maidenName: e.target.value })} />
+                <LimitedInput max={LIMIT.name} value={rec.maidenName} onChange={(e) => set({ maidenName: e.target.value })} />
               </div>
             </div>
-            <div className="field">
-              <label>Gender</label>
-              <select value={rec.gender} onChange={(e) => set({ gender: e.target.value as Gender })}>
-                <option value="female">Female</option>
-                <option value="male">Male</option>
-                <option value="other">Other</option>
-                <option value="unknown">Unknown</option>
-              </select>
+            <div className="row2">
+              <div className="field">
+                <label>Known as (nickname)</label>
+                <LimitedInput max={LIMIT.name} value={rec.knownAs} onChange={(e) => set({ knownAs: e.target.value })} />
+              </div>
+              <div className="field">
+                <label>Gender</label>
+                <select value={rec.gender} onChange={(e) => set({ gender: e.target.value as Gender })}>
+                  <option value="female">Female</option>
+                  <option value="male">Male</option>
+                  <option value="other">Other</option>
+                  <option value="unknown">Unknown</option>
+                </select>
+              </div>
             </div>
             <div className="row2">
               <div className="field">
@@ -287,6 +429,53 @@ export function PhotoImportDialog({ onCreate, onClose }: { onCreate: (r: ParsedR
                 <FuzzyDateInput value={rec.death} onChange={(death) => set({ death })} />
               </div>
             </div>
+            {rec.relatives.length > 0 && (
+              <div className="field relatives">
+                <label>People named on this card</label>
+                {rec.relatives.map((x, i) => {
+                  const matches = matchesFor(x);
+                  return (
+                    <div key={i} className="relative-row">
+                      <div className="relative-head">
+                        <strong>{x.label}</strong>
+                        <select
+                          value={x.action === 'existing' ? `existing:${x.existingId}` : x.action}
+                          onChange={(e) => {
+                            const v = e.target.value;
+                            if (v.startsWith('existing:')) setRel(i, { action: 'existing', existingId: v.slice(9) });
+                            else setRel(i, { action: v as Relative['action'], existingId: undefined });
+                          }}
+                          aria-label={`What to do with ${x.label}`}
+                        >
+                          <option value="new">Make a new card</option>
+                          {matches.map((m) => (
+                            <option key={m.id} value={`existing:${m.id}`}>
+                              Connect to {displayName(m)} (already on the board)
+                            </option>
+                          ))}
+                          <option value="note">Just keep as a note on this card</option>
+                        </select>
+                      </div>
+                      {x.action !== 'existing' && (
+                        <div className="row3">
+                          <LimitedInput max={LIMIT.name} value={x.firstName} placeholder="First name" aria-label="First name" onChange={(e) => setRel(i, { firstName: e.target.value })} />
+                          <LimitedInput max={LIMIT.name} value={x.surname} placeholder="Surname" aria-label="Surname" onChange={(e) => setRel(i, { surname: e.target.value })} />
+                          <LimitedInput max={LIMIT.name} value={x.maidenName} placeholder="Maiden name" aria-label="Maiden name" onChange={(e) => setRel(i, { maidenName: e.target.value })} />
+                          <LimitedInput max={LIMIT.name} value={x.knownAs} placeholder="Known as (nickname)" aria-label="Known as (nickname)" onChange={(e) => setRel(i, { knownAs: e.target.value })} />
+                        </div>
+                      )}
+                      {x.action !== 'note' && (
+                        <p className="muted small">
+                          {x.gender !== 'unknown' && `${x.gender === 'female' ? 'Female' : 'Male'} · `}
+                          {roleText(x)}
+                          {x.notes && ' · other details go in a Notes section'}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
             {(rec.jobs.length > 0 || rec.sections.length > 0) && (
               <div className="field">
                 <label>Also adding</label>
@@ -310,6 +499,11 @@ export function PhotoImportDialog({ onCreate, onClose }: { onCreate: (r: ParsedR
         <div className="modal-actions">
           <button onClick={onClose}>Cancel</button>
           <span className="spacer" />
+          {step === 'download' && (
+            <button className="primary" onClick={acceptDownload}>
+              Continue
+            </button>
+          )}
           {step === 'match' && <button onClick={() => setStep('pick')}>← Back</button>}
           {step === 'check' && rows.length > 0 && <button onClick={() => setStep('match')}>← Back to rows</button>}
           {step === 'pick' && (
@@ -377,4 +571,31 @@ function FormatGuide() {
       </a>
     </div>
   );
+}
+
+/** What the photo step is doing, in words. */
+function progressLabel(status: string): string {
+  if (status === 'preparing photo') return 'Finding the card';
+  if (status === 'recognizing text') return 'Finding the rows of writing';
+  if (status === 'loading handwriting reader') return 'Loading the handwriting reader';
+  if (status === 'reading handwriting') return 'Reading the handwriting';
+  return 'Loading text reader';
+}
+
+/** While a photo is being chosen: whether the handwriting reader is still loading. */
+function ReaderStatus({ status, p }: { status: string; p: number }) {
+  if (status === 'loading')
+    return (
+      <div className="reader-status" role="status">
+        <span className="spinner small-spinner" aria-hidden="true" />
+        <span>
+          Loading the handwriting reader… {Math.round(p * 100)}%
+          <span className="muted small"> The first time takes a little longer. You can choose your photo meanwhile.</span>
+        </span>
+      </div>
+    );
+  if (status === 'ready') return <div className="reader-status ready muted small">✓ Handwriting reader ready</div>;
+  if (status === 'failed')
+    return <div className="reader-status muted small">The handwriting reader couldn't load; the basic text reader will be used.</div>;
+  return null;
 }

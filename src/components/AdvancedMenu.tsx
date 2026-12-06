@@ -1,14 +1,29 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 export interface MenuItem {
   icon: string;
   label: string;
   hint?: string;
+  danger?: boolean;
   onClick: () => void;
 }
 
-/** Toolbar "Advanced ▾" dropdown for less-used actions (templates, export, import). */
-export function AdvancedMenu({ items }: { items: MenuItem[] }) {
+/**
+ * A dropdown of less-used actions: the toolbar's "Advanced ▾" (default), or any other trigger (e.g. a section's ⋯).
+ */
+export function AdvancedMenu({
+  items,
+  trigger,
+  title = 'Templates, export and import',
+  align = 'left',
+  className = '',
+}: {
+  items: MenuItem[];
+  trigger?: ReactNode;
+  title?: string;
+  align?: 'left' | 'right';
+  className?: string;
+}) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -23,16 +38,21 @@ export function AdvancedMenu({ items }: { items: MenuItem[] }) {
     };
   }, [open]);
   return (
-    <div className="adv-menu" ref={ref}>
-      <button aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)} title="Templates, export and import">
-        ⚙ <span className="label">Advanced</span> ▾
+    <div className={`adv-menu ${className}`} ref={ref}>
+      <button aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)} title={title} aria-label={title}>
+        {trigger ?? (
+          <>
+            ⚙ <span className="label">Advanced</span> ▾
+          </>
+        )}
       </button>
       {open && (
-        <div className="adv-menu-list" role="menu">
+        <div className={`adv-menu-list${align === 'right' ? ' align-right' : ''}`} role="menu">
           {items.map((it) => (
             <button
               key={it.label}
               role="menuitem"
+              className={it.danger ? 'danger' : undefined}
               onClick={() => {
                 setOpen(false);
                 it.onClick();

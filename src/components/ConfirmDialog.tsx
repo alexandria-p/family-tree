@@ -6,6 +6,8 @@ export interface ConfirmOptions {
   message?: string;
   /** Text of the confirm button (default "Remove"). */
   confirmLabel?: string;
+  /** Just tell the person something: one OK button, nothing to cancel. */
+  notice?: boolean;
 }
 
 type Pending = ConfirmOptions & { resolve: (ok: boolean) => void };
@@ -18,6 +20,15 @@ let show: ((p: Pending) => void) | null = null;
 export function confirmAction(opts: ConfirmOptions): Promise<boolean> {
   if (!show) return Promise.resolve(window.confirm([opts.title, opts.message].filter(Boolean).join('\n\n')));
   return new Promise((resolve) => show!({ ...opts, resolve }));
+}
+
+/** A message with a single OK button (e.g. a file that couldn't be uploaded). */
+export function tellUser(title: string, message?: string): Promise<void> {
+  if (!show) {
+    window.alert([title, message].filter(Boolean).join('\n\n'));
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => show!({ title, message, notice: true, resolve: () => resolve() }));
 }
 
 /** Mount once (in App). Renders the dialog requested by confirmAction(). */
@@ -41,10 +52,18 @@ export function ConfirmHost() {
         {pending.message && <p className="confirm-message">{pending.message}</p>}
         <div className="modal-actions">
           <span className="spacer" />
-          <button onClick={() => done(false)}>Cancel</button>
-          <button ref={okRef} className="danger-solid" onClick={() => done(true)}>
-            {pending.confirmLabel ?? 'Remove'}
-          </button>
+          {pending.notice ? (
+            <button ref={okRef} className="primary" onClick={() => done(true)}>
+              OK
+            </button>
+          ) : (
+            <>
+              <button onClick={() => done(false)}>Cancel</button>
+              <button ref={okRef} className="danger-solid" onClick={() => done(true)}>
+                {pending.confirmLabel ?? 'Remove'}
+              </button>
+            </>
+          )}
         </div>
       </div>
     </div>,

@@ -101,7 +101,10 @@ async function capture() {
   // photo: show the row-matching step with a sample handwritten-style card
   const cardImg = path.join(ROOT, 'node_modules', '.tutorial-card.png');
   await makeCard(browser, cardImg);
-  await page.click('.toolbar button:has-text("Card from photo")');
+  await page.click('.adv-menu > button');
+  await page.click('.adv-menu-list button:has-text("Card from photo")');
+  // first time: the download notice (Wi-Fi) before the photo can be chosen
+  if (await page.locator('.download-notice').count()) await page.click('.photo-import button:has-text("Continue")');
   await page.setInputFiles('.modal input[type=file]', cardImg);
   await page.waitForSelector('.map-row', { timeout: 120000 });
   await page.locator('.row-box').nth(1).click();
@@ -146,7 +149,7 @@ async function capture() {
   await shot('family.jpg');
 
   // jobs
-  await open("Arthur James");
+  await open("Arthur “Art” James");
   await expand('Jobs');
   await page.locator('.panel details.section > summary', { hasText: 'Jobs' }).scrollIntoViewIfNeeded();
   await hl('.panel details.section:has(> summary:has-text("Jobs"))');
@@ -167,7 +170,8 @@ async function capture() {
   await reg.locator('button[aria-label="Edit field"]').click();
   await mil.locator('.field-label-input').fill('Regiment or ship');
   await mil.locator('.custom-field-head button:has-text("Done")').click();
-  await mil.locator('button:has-text("Update template")').click();
+  await mil.locator('.section-menu .adv-menu > button').click();
+  await mil.locator('.adv-menu-list button:has-text("Update template")').click();
   await page.waitForSelector('.tpl-apply');
   await hl('.tpl-apply .radio-list');
   await shot('templates.jpg');
@@ -178,11 +182,12 @@ async function capture() {
   await expand('Documents');
   const img = path.join(ROOT, 'node_modules', '.tutorial-photo.png');
   await makePhoto(browser, img);
-  await page.setInputFiles('.panel details.attachments input[type=file]', img);
+  await page.setInputFiles('.panel details.attachments input.docs-upload', img);
   await page.waitForTimeout(600);
   const fresh = page.locator('.panel .doc.editing');
   await fresh.locator('input[placeholder^="Name"]').fill('Wedding photograph');
-  await fresh.locator('input[placeholder^="Group"]').fill('Photos');
+  await fresh.locator('.add-chip').click();
+  await page.locator('.section-chip-menu .adv-menu-list button', { hasText: 'Marriage' }).click();
   await fresh.locator('button:has-text("Done")').click();
   await page.locator('.panel button:has-text("Use as profile picture")').first().click();
   // show a document being edited (Cancel / Done)

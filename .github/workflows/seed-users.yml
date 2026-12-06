@@ -16,6 +16,10 @@ permissions:
 jobs:
   seed:
     runs-on: ubuntu-latest
+    # one change to the live database at a time (shared with the deploy and Database migrations)
+    concurrency:
+      group: live-database
+      cancel-in-progress: false
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7

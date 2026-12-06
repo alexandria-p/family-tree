@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { LimitedInput } from './Limited';
+import { LIMIT } from '../limits';
 import { createPortal } from 'react-dom';
 import { useBoard } from '../context';
 import { confirmAction } from './ConfirmDialog';
@@ -274,13 +276,13 @@ function TemplateEditor({ tpl, onChange }: { tpl: SectionTemplate; onChange: (t:
     <div className="tpl-editor">
       <div className="field">
         <label>Section title</label>
-        <input list="section-titles" value={tpl.title} onChange={(e) => set((t) => void (t.title = e.target.value))} />
+        <LimitedInput max={LIMIT.title} list="section-titles" value={tpl.title} onChange={(e) => set((t) => void (t.title = e.target.value))} />
       </div>
       <label className="muted small">Fields</label>
       {tpl.fields.length === 0 && <p className="muted small">No fields yet.</p>}
       {tpl.fields.map((f, i) => (
         <div key={f.id} className="tpl-field">
-          <input
+          <LimitedInput max={LIMIT.title}
             list="field-labels"
             aria-label="Field label"
             placeholder="Field label"

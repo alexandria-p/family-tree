@@ -1,9 +1,11 @@
 import type {
+  DocItem,
   FieldType,
   FuzzyDate,
   Gender,
   ParentLink,
   Person,
+  Relationship,
   Tree,
   Union,
   UnionKind,
@@ -23,6 +25,7 @@ export function newPerson(position = { x: 0, y: 0 }, fields: Partial<Person> = {
     id: uid(),
     firstName: '',
     middleName: '',
+    knownAs: '',
     surname: '',
     maidenName: '',
     gender: 'unknown',
@@ -40,7 +43,10 @@ export function newPerson(position = { x: 0, y: 0 }, fields: Partial<Person> = {
 
 export function displayName(p: Person | undefined): string {
   if (!p) return 'Unknown';
-  const n = [p.firstName, p.middleName, p.surname].filter(Boolean).join(' ').trim();
+  const nick = p.knownAs?.trim();
+  // the nickname in quotes after the first name, unless it's the same as the first name: Robert “Bob” Smith
+  const known = nick && nick.toLowerCase() !== p.firstName.trim().toLowerCase() ? `“${nick}”` : '';
+  const n = [p.firstName, known, p.middleName, p.surname].map((x) => x?.trim()).filter(Boolean).join(' ');
   return n || 'Unnamed person';
 }
 
@@ -230,10 +236,141 @@ export function allJobTitles(t: Tree): string[] {
   return sortedUnique(Object.values(t.people).flatMap((p) => p.jobs.map((j) => j.title)));
 }
 
+/** The sections a document is in (newer `sections`, or the older single `section`). */
+export function docSections(d: DocItem): string[] {
+  const list = d.sections ?? [d.section];
+  return [...new Set(list.map((x) => x.trim()).filter(Boolean))];
+}
+
+/** Put a document in exactly these sections (keeps the older `section` field in step). */
+export function setDocSections(d: DocItem, list: string[]) {
+  const clean = [...new Set(list.map((x) => x.trim()).filter(Boolean))];
+  d.sections = clean;
+  d.section = clean[0] ?? '';
+}
+
+/** A section on a card was renamed: documents in it follow, unless another section still has the old title. */
+export function renameDocSection(p: Person, from: string, to: string) {
+  const old = from.trim(), next = to.trim();
+  if (!old || !next || old === next || p.sections.some((s) => s.title.trim() === old)) return;
+  for (const d of p.documents) if (docSections(d).includes(old)) setDocSections(d, docSections(d).map((x) => (x === old ? next : x)));
+}
+
+/** A section was removed from a card: documents leave it (unless another section has the same title). */
+export function dropDocSection(p: Person, title: string) {
+  const t = title.trim();
+  if (!t || p.sections.some((s) => s.title.trim() === t)) return;
+  for (const d of p.documents) if (docSections(d).includes(t)) setDocSections(d, docSections(d).filter((x) => x !== t));
+}
+
+// ---------- documents shared between cards ----------
+
+/** A document as shown on a card: a link is filled in from the original on the other card. */
+export type ShownDoc = DocItem & {
+  /** the card the original is on (only for links) */
+  from?: { personId: string; name: string };
+  /** a link whose original has been removed */
+  broken?: boolean;
+};
+
+export function resolveDoc(t: Tree, d: DocItem): ShownDoc {
+  if (!d.link) return d;
+  const owner = t.people[d.link.personId];
+  const orig = owner?.documents.find((x) => x.id === d.link!.docId && !x.link);
+  if (!owner || !orig) return { ...d, broken: true };
+  return {
+    ...orig,
+    id: d.id,
+    section: d.section,
+    sections: d.sections,
+    addedAt: d.addedAt,
+    link: d.link,
+    from: { personId: owner.id, name: displayName(owner) },
+  };
+}
+
+/** The file to show in the app: the smaller display copy if there is one. */
+export const viewFileId = (d: { fileId?: string; thumbId?: string }) => d.thumbId ?? d.fileId;
+
+/** Every stored file of a document (original and display copy): all of them go when it's deleted. */
+export const docFileIds = (d: { fileId?: string; thumbId?: string }): string[] => [d.fileId, d.thumbId].filter((x): x is string => !!x);
+
+/** Every document on a card, links filled in. */
+export const personDocs = (t: Tree, p: Person): ShownDoc[] => p.documents.map((d) => resolveDoc(t, d));
+
+/** Other cards that use this card's document (through a link). */
+export function docLinkedFrom(t: Tree, ownerId: string, docId: string): { personId: string; linkId: string; name: string }[] {
+  return Object.values(t.people).flatMap((p) =>
+    p.id === ownerId
+      ? []
+      : p.documents
+          .filter((d) => d.link?.personId === ownerId && d.link.docId === docId)
+          .map((d) => ({ personId: p.id, linkId: d.id, name: displayName(p) })),
+  );
+}
+
+/**
+ * Use another card's document on this card. Links always point at the original (never at another link), and a
+ * card links to the same document only once. Returns the id of this card's entry.
+ */
+export function linkDoc(t: Tree, target: Person, ownerId: string, docId: string, sections: string[] = []): string | null {
+  let owner = t.people[ownerId];
+  let orig = owner?.documents.find((d) => d.id === docId);
+  if (orig?.link) {
+    owner = t.people[orig.link.personId];
+    orig = owner?.documents.find((d) => d.id === orig!.link!.docId);
+  }
+  if (!owner || !orig || orig.link) return null;
+  if (owner.id === target.id) return orig.id; // it's this card's own document
+  const have = target.documents.find((d) => d.link?.personId === owner.id && d.link.docId === orig.id);
+  if (have) {
+    setDocSections(have, [...docSections(have), ...sections]);
+    return have.id;
+  }
+  const link: DocItem = { id: uid(), name: orig.name, date: {}, section: '', addedAt: new Date().toISOString(), link: { personId: owner.id, docId: orig.id } };
+  setDocSections(link, sections);
+  target.documents.push(link);
+  return link.id;
+}
+
+/** Take documents (by id) off a card, emptying the fields and profile picture that used them. */
+export function dropDocs(p: Person, ids: Set<string>) {
+  p.documents = p.documents.filter((d) => !ids.has(d.id));
+  if (p.profileDocId && ids.has(p.profileDocId)) p.profileDocId = undefined;
+  for (const s of p.sections) for (const f of s.fields ?? []) if (f.docId && ids.has(f.docId)) f.docId = undefined;
+}
+
+/**
+ * A card is about to be deleted: any of its documents used on other cards moves to the first of those cards
+ * (keeping the file), and the other links point there instead. Returns the changed cards and the files to keep.
+ */
+export function adoptLinkedDocs(t: Tree, goneId: string): { changed: Record<string, Person>; keepFiles: Set<string> } {
+  const changed: Record<string, Person> = {};
+  const keepFiles = new Set<string>();
+  const get = (id: string) => (changed[id] ??= structuredClone(t.people[id]));
+  for (const orig of t.people[goneId]?.documents ?? []) {
+    if (orig.link) continue;
+    const users = docLinkedFrom(t, goneId, orig.id);
+    if (!users.length) continue;
+    const [heir, ...rest] = users;
+    const h = get(heir.personId);
+    const entry = h.documents.find((d) => d.id === heir.linkId)!;
+    const { link: _l, ...own } = { ...orig, id: entry.id, sections: entry.sections, section: entry.section, addedAt: entry.addedAt };
+    void _l;
+    h.documents = h.documents.map((d) => (d.id === entry.id ? own : d));
+    for (const r of rest) {
+      const d = get(r.personId).documents.find((x) => x.id === r.linkId);
+      if (d) d.link = { personId: h.id, docId: entry.id };
+    }
+    for (const f of docFileIds(orig)) keepFiles.add(f);
+  }
+  return { changed, keepFiles };
+}
+
 /** Section titles used anywhere on the board (document groups + custom sections). */
 export function allSectionTitles(t: Tree): string[] {
   return sortedUnique(
-    Object.values(t.people).flatMap((p) => [...p.documents.map((d) => d.section), ...p.sections.map((s) => s.title)]),
+    Object.values(t.people).flatMap((p) => [...p.documents.flatMap(docSections), ...p.sections.map((s) => s.title)]),
   );
 }
 
@@ -284,6 +421,15 @@ export function allFieldLabels(t: Tree): string[] {
   return sortedUnique(Object.values(t.people).flatMap((p) => p.sections.flatMap((s) => (s.fields ?? []).map((f) => f.label))));
 }
 
+/** Each section field on a person's card that uses an attachment (one document can be used in several). */
+export function attachmentFieldUses(p: Person, docId: string): { fieldId: string; label: string }[] {
+  return p.sections.flatMap((s) =>
+    (s.fields ?? [])
+      .filter((f) => f.docId === docId)
+      .map((f) => ({ fieldId: f.id, label: `${s.title || 'Untitled section'} › ${f.label || 'Untitled field'}` })),
+  );
+}
+
 /** Where an attachment is used on a person's card (section › field). */
 export function attachmentUses(p: Person, docId: string): string[] {
   const uses: string[] = [];
@@ -291,4 +437,96 @@ export function attachmentUses(p: Person, docId: string): string[] {
   for (const s of p.sections)
     for (const f of s.fields ?? []) if (f.docId === docId) uses.push(`${s.title || 'Untitled section'} › ${f.label || 'Untitled field'}`);
   return uses;
+}
+
+// ---------- placing cards ----------
+
+/** Card size on the board and the usual spacing between related cards (the example tree uses the same). */
+export const CARD_W = 230;
+export const CARD_H = 92;
+export const GAP_X = 380;
+export const GAP_Y = 250;
+
+type Pos = { x: number; y: number };
+
+/** True if a card at `pos` would overlap one of the others (with some breathing room). */
+export function overlaps(pos: Pos, others: Pos[]): boolean {
+  return others.some((o) => Math.abs(o.x - pos.x) < CARD_W + 40 && Math.abs(o.y - pos.y) < CARD_H + 60);
+}
+
+/** The nearest free spot to `start`, trying positions along a row (`row`) or out to the sides first. */
+export function freeSpot(start: Pos, others: Pos[], prefer: 'row' | 'right' | 'left' = 'row'): Pos {
+  const tries: Pos[] = [start];
+  for (let i = 1; i < 30; i++) {
+    if (prefer === 'right') tries.push({ x: start.x + i * GAP_X, y: start.y });
+    else if (prefer === 'left') tries.push({ x: start.x - i * GAP_X, y: start.y });
+    else tries.push({ x: start.x + i * GAP_X, y: start.y }, { x: start.x - i * GAP_X, y: start.y });
+  }
+  return tries.find((p) => !overlaps(p, others)) ?? { x: start.x, y: start.y + GAP_Y };
+}
+
+/**
+ * Where to put `movingId` now that it's connected to `anchorId`:
+ *  - husband / wife / partner: beside them (right, else left);
+ *  - child: below the parent (between both parents if there are two), next to any brothers and sisters;
+ *  - parent: above the child, beside the other parent if there is one.
+ */
+export function placeRelative(t: Tree, movingId: string, anchorId: string, how: 'partner' | 'child' | 'parent'): Pos {
+  const anchor = t.people[anchorId];
+  const others = Object.values(t.people)
+    .filter((p) => p.id !== movingId)
+    .map((p) => p.position);
+  if (!anchor) return t.people[movingId]?.position ?? { x: 0, y: 0 };
+  const a = anchor.position;
+  if (how === 'partner') {
+    const right = freeSpot({ x: a.x + GAP_X, y: a.y }, others, 'right');
+    const left = freeSpot({ x: a.x - GAP_X, y: a.y }, others, 'left');
+    return Math.abs(right.x - a.x) <= Math.abs(left.x - a.x) ? right : left;
+  }
+  if (how === 'child') {
+    // the parent's other half (their partner), so the child sits under the couple
+    const partner = unionsOf(t, anchorId)
+      .map((u) => t.people[otherSide(u, anchorId)])
+      .find((p) => p && p.id !== movingId);
+    const cx = partner ? (a.x + partner.position.x) / 2 : a.x;
+    const siblings = childrenOf(t, anchorId)
+      .filter((id) => id !== movingId)
+      .map((id) => t.people[id]?.position)
+      .filter(Boolean) as Pos[];
+    if (siblings.length) {
+      // next to the rightmost brother or sister, on their row
+      const last = siblings.reduce((m, p) => (p.x > m.x ? p : m));
+      return freeSpot({ x: last.x + GAP_X, y: last.y }, others, 'right');
+    }
+    return freeSpot({ x: cx, y: Math.max(a.y, partner?.position.y ?? a.y) + GAP_Y }, others);
+  }
+  // parent: beside the other parent if there is one, else above the child
+  const otherParent = parentsOf(t, anchorId)
+    .filter((id) => id !== movingId)
+    .map((id) => t.people[id]?.position)
+    .find(Boolean);
+  if (otherParent) return freeSpot({ x: otherParent.x + GAP_X, y: otherParent.y }, others);
+  return freeSpot({ x: a.x, y: a.y - GAP_Y }, others);
+}
+
+/** How a new relationship joins two people, from the point of view of placing `movingId` next to the other. */
+export function placementFor(r: Relationship, movingId: string): { anchorId: string; how: 'partner' | 'child' | 'parent' } {
+  if (r.kind === 'union') return { anchorId: r.aId === movingId ? r.bId : r.aId, how: 'partner' };
+  return r.childId === movingId ? { anchorId: r.parentId, how: 'child' } : { anchorId: r.childId, how: 'parent' };
+}
+
+/**
+ * The free spot nearest `start` with room around it for a small family: the cells given as offsets in card-spacing
+ * steps (e.g. [1, 0] = a partner to the right, [0, -1] = a parent above) must be empty too.
+ */
+export function freeArea(start: Pos, others: Pos[], cells: [number, number][]): Pos {
+  const fits = (p: Pos) => [[0, 0] as [number, number], ...cells].every(([cx, cy]) => !overlaps({ x: p.x + cx * GAP_X, y: p.y + cy * GAP_Y }, others));
+  for (let ring = 0; ring < 12; ring++)
+    for (let gy = -ring; gy <= ring; gy++)
+      for (let gx = -ring; gx <= ring; gx++) {
+        if (Math.max(Math.abs(gx), Math.abs(gy)) !== ring) continue;
+        const p = { x: start.x + gx * GAP_X, y: start.y + gy * GAP_Y };
+        if (fits(p)) return p;
+      }
+  return start;
 }

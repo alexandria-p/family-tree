@@ -1,8 +1,11 @@
 import { useState } from 'react';
+import { LimitedInput } from './Limited';
+import { LIMIT } from '../limits';
 import { PEER_COLORS, PEER_COLOR_NAMES, initials as deriveInitials, saveMe, type Me } from '../collab';
 import { Avatar } from './Presence';
 import { supabase } from '../supabase';
 import { signOut } from './AuthGate';
+import { savePrefs, usePrefs } from '../prefs';
 
 /** "Your profile": name, initials and colour shown to collaborators. Saved in this browser. */
 export function ProfileDialog({ me, onSave, onClose }: { me: Me | null; onSave: (me: Me) => void; onClose?: () => void }) {
@@ -10,6 +13,9 @@ export function ProfileDialog({ me, onSave, onClose }: { me: Me | null; onSave: 
   const [ini, setIni] = useState(me?.initials ?? '');
   const [color, setColor] = useState(me?.color ?? PEER_COLORS[Math.floor(Math.random() * PEER_COLORS.length)]);
 
+  const prefs = usePrefs();
+  const [docsOpen, setDocsOpen] = useState(prefs.documentsOpen);
+  const [cardView, setCardView] = useState(prefs.cardView);
   const [error, setError] = useState('');
   const submit = async () => {
     if (!name.trim()) return;
@@ -24,6 +30,10 @@ export function ProfileDialog({ me, onSave, onClose }: { me: Me | null; onSave: 
           .upsert({ id: data.user.id, name: next.name, initials: next.initials ?? '', color: next.color });
         if (error) return setError(`Couldn't save your profile: ${error.message}`);
       }
+    }
+    if (docsOpen !== prefs.documentsOpen || cardView !== prefs.cardView) {
+      const err = await savePrefs({ documentsOpen: docsOpen, cardView });
+      if (err) return setError(err);
     }
     onSave(next);
   };
@@ -51,7 +61,7 @@ export function ProfileDialog({ me, onSave, onClose }: { me: Me | null; onSave: 
         </div>
         <div className="field">
           <label>Your name</label>
-          <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Alex Smith" />
+          <LimitedInput max={LIMIT.profileName} autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Alex Smith" />
         </div>
         <div className="field">
           <label>Initials (optional, up to 3 letters)</label>
@@ -82,6 +92,22 @@ export function ProfileDialog({ me, onSave, onClose }: { me: Me | null; onSave: 
             </label>
           </div>
         </div>
+        {me && (
+          <fieldset className="prefs">
+            <legend>Preferences</legend>
+            <label className="check">
+              <input type="checkbox" checked={docsOpen} onChange={(e) => setDocsOpen(e.target.checked)} />
+              Show the Documents section open when I open a card
+            </label>
+            <label className="pref-row">
+              Open cards in
+              <select value={cardView} onChange={(e) => setCardView(e.target.value as 'edit' | 'read')}>
+                <option value="edit">Edit view</option>
+                <option value="read">Read view</option>
+              </select>
+            </label>
+          </fieldset>
+        )}
         {error && <p className="auth-error">{error}</p>}
         <div className="modal-actions">
           {supabase && me && (

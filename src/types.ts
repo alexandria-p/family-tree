@@ -19,9 +19,29 @@ export interface DocItem {
   id: string;
   name: string;
   date: FuzzyDate;
-  /** Section title used to group documents; '' = ungrouped. */
+  /**
+   * Older single-section field, kept in step with `sections[0]` for compatibility.
+   * Read sections through docSections() in model.ts.
+   */
   section: string;
+  /** Titles of this card's sections the document is in (it's listed under each in Documents). */
+  sections?: string[];
+  /** Optional free-text description, e.g. where the original is or what it shows. */
+  note?: string;
+  /**
+   * Set when this is another person's document shown on this card (e.g. a marriage certificate kept on the
+   * husband's card and used on the wife's). Name, date, description, icon and file come from the original;
+   * only `sections` (and fields pointing at this id) belong to this card. `name` keeps the name at the time of
+   * linking, for when the original has gone.
+   */
+  link?: { personId: string; docId: string };
+  /** The file as uploaded (photos: full size, hidden location details removed). Used for preview and download. */
   fileId?: string;
+  /**
+   * Photos only: a smaller copy shown in the app (card picture, thumbnails). Missing when the original is
+   * already small, or for documents uploaded before copies were kept: then the original is shown.
+   */
+  thumbId?: string;
   fileName?: string;
   mime?: string;
   /** Emoji shown for this document when it has no image preview (chosen by the user). */
@@ -76,6 +96,8 @@ export interface Person {
   firstName: string;
   /** Middle name(s). Optional for data saved before this field existed. */
   middleName?: string;
+  /** Nickname or preferred name ("Bob"), shown in quotes after the first name. Optional for older data. */
+  knownAs?: string;
   surname: string;
   maidenName: string;
   gender: Gender;

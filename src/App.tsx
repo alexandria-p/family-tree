@@ -19,7 +19,22 @@ import './styles.css';
 
 import { loadMe, useCollab, type LinkStatus, type Me, type Op } from './collab';
 import { BoardContext, type BoardCtx, type RelDialogState } from './context';
-import { allFieldLabels, allJobTitles, allSectionTitles, displayName, newPerson, uid, unionEdgeLabel } from './model';
+import {
+  CARD_H,
+  CARD_W,
+  adoptLinkedDocs,
+  allFieldLabels,
+  allJobTitles,
+  allSectionTitles,
+  displayName,
+  docFileIds,
+  freeArea,
+  newPerson,
+  placeRelative,
+  placementFor,
+  uid,
+  unionEdgeLabel,
+} from './model';
 import { backupNow, exportTree, importTree, storage } from './storage';
 import { applyDiff, applyList, diffList, diffTrees, isEmptyDiff, loadTree, saveDiff, type CloudTree } from './cloud';
 import { confirmAction } from './components/ConfirmDialog';
@@ -33,6 +48,7 @@ import { RelationshipDialog } from './components/RelationshipDialog';
 import { PhotoImportDialog } from './components/PhotoImportDialog';
 import { ProfileDialog } from './components/ProfileDialog';
 import { TutorialDialog } from './components/TutorialDialog';
+import { StorageWarning } from './components/StorageWarning';
 import { TemplatesDialog } from './components/TemplatesDialog';
 import { ConfirmHost } from './components/ConfirmDialog';
 import { AdvancedMenu } from './components/AdvancedMenu';
@@ -41,8 +57,6 @@ import { Avatar, PeerCursors } from './components/Presence';
 import { CoupleEdge, FamilyEdge } from './components/FamilyEdge';
 
 const AUTOSAVE_MS = 15_000;
-const CARD_W = 230;
-const CARD_H = 92;
 const nodeTypes = { person: PersonCard };
 const edgeTypes = { family: FamilyEdge, couple: CoupleEdge };
 
@@ -324,14 +338,33 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
   );
 
   const updateRelationships = useCallback(
-    (fn: (r: Relationship[]) => Relationship[]) => {
+    (fn: (r: Relationship[]) => Relationship[], opts: { place?: boolean } = {}) => {
       if (readOnly) return;
       const cur = treeRef.current!;
       const relationships = fn(cur.relationships);
       const d = diffList(cur.relationships, relationships);
       if (!d.upsert.length && !d.remove.length) return;
-      commit({ ...cur, relationships });
+      let next: Tree = { ...cur, relationships };
+      // A card's first connection: move it next to the person it's now connected to (partners side by side,
+      // children below, parents above), into free space. Only for a single new line, and only a card that had
+      // no connections before, so nothing someone has already arranged gets moved.
+      const added = d.upsert.filter((r) => !cur.relationships.some((o) => o.id === r.id));
+      let moved: Person | null = null;
+      if (opts.place !== false && added.length === 1 && !d.remove.length) {
+        const r = added[0];
+        const ends = r.kind === 'union' ? [r.aId, r.bId] : [r.parentId, r.childId];
+        const loose = ends.filter((id) => !cur.relationships.some((o) => (o.kind === 'union' ? o.aId === id || o.bId === id : o.parentId === id || o.childId === id)));
+        // both new: move the second one (the one the line was drawn to / the child)
+        const movingId = loose.length === 2 ? ends[1] : loose[0];
+        if (movingId && cur.people[movingId]) {
+          const { anchorId, how } = placementFor(r, movingId);
+          moved = { ...cur.people[movingId], position: placeRelative(next, movingId, anchorId, how) };
+          next = { ...next, people: { ...cur.people, [movingId]: moved } };
+        }
+      }
+      commit(next);
       share({ type: 'rels', ...d });
+      if (moved) share({ type: 'person', person: moved });
     },
     [commit, share, readOnly],
   );
@@ -359,10 +392,13 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
         r.kind === 'parent' ? r.parentId !== id && r.childId !== id : r.aId !== id && r.bId !== id,
       );
       const removedRels = cur.relationships.filter((r) => !relationships.includes(r)).map((r) => r.id);
-      commit({ ...cur, people, relationships });
+      // documents also used on other cards move to one of those cards instead of being deleted
+      const { changed, keepFiles } = adoptLinkedDocs(cur, id);
+      commit({ ...cur, people: { ...people, ...changed }, relationships });
       share({ type: 'person-delete', id });
+      for (const person of Object.values(changed)) share({ type: 'person', person });
       if (removedRels.length) share({ type: 'rels', upsert: [], remove: removedRels });
-      victim?.documents.forEach((d) => d.fileId && storage.deleteFile(d.fileId));
+      victim?.documents.forEach((d) => docFileIds(d).forEach((f) => !keepFiles.has(f) && storage.deleteFile(f)));
       setOpenPersonId(null);
       updatePresence({ openPersonId: null, field: null });
     },
@@ -522,13 +558,100 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
   };
 
   const createFromPhoto = (r: ParsedRecord) => {
-    const { jobs, sections, ...fields } = r;
+    const { jobs, sections, relatives, ...fields } = r;
+    const notes = relatives.filter((x) => x.action === 'note');
     const p = newPerson(viewportCenter(), {
       ...fields,
       jobs: jobs.map((title) => ({ id: uid(), title, start: {}, end: {} })),
-      sections: sections.map((s) => ({ id: uid(), title: s.title, text: s.text })),
+      sections: [
+        ...sections.map((s) => ({ id: uid(), title: s.title, text: s.text })),
+        // relatives kept as a note on this card
+        ...notes.map((x) => ({
+          id: uid(),
+          title: x.label,
+          text: [[x.firstName, x.knownAs && `“${x.knownAs}”`, x.middleName, x.surname].filter(Boolean).join(' ') + (x.maidenName ? ` (née ${x.maidenName})` : ''), x.notes]
+            .filter(Boolean)
+            .join('\n'),
+        })),
+      ],
     });
+    // everyone else named on the card: their own card (or one already on the board), connected to this one.
+    // Lay them out like a family tree: partners beside, parents above, children below, in free space.
+    const work: Tree = { ...treeRef.current!, people: { ...treeRef.current!.people, [p.id]: p }, relationships: [...treeRef.current!.relationships] };
+    const link = (x: (typeof relatives)[number], otherId: string): Relationship | null =>
+      x.role === 'spouse' || x.role === 'partner'
+        ? { id: uid(), kind: 'union', aId: p.id, bId: otherId, unionKind: x.role === 'spouse' ? 'married' : 'partner', partnerSubtype: '', start: {}, end: {}, endReason: '' }
+        : x.role === 'parent' ? { id: uid(), kind: 'parent', parentId: otherId, childId: p.id }
+        : x.role === 'child' ? { id: uid(), kind: 'parent', parentId: p.id, childId: otherId }
+        : null;
+    const rels: Relationship[] = [];
+    const newPeople: Person[] = [];
+    const how = (x: (typeof relatives)[number]) => (x.role === 'parent' ? 'parent' : x.role === 'child' ? 'child' : 'partner') as 'partner' | 'parent' | 'child';
+    // 1. people already on the board: connect, and put this new card next to the first of them
+    let placed = false;
+    for (const x of relatives) {
+      const id = x.action === 'existing' && x.existingId && work.people[x.existingId] ? x.existingId : '';
+      if (!id) continue;
+      const r = link(x, id);
+      if (!r) continue;
+      rels.push(r);
+      work.relationships.push(r);
+      if (!placed) {
+        // this card relative to them: their child (below), their parent (above) or their partner (beside)
+        const mine = x.role === 'parent' ? 'child' : x.role === 'child' ? 'parent' : 'partner';
+        p.position = placeRelative(work, p.id, id, mine);
+        work.people[p.id] = p;
+        placed = true;
+      }
+    }
+    if (!placed && relatives.some((x) => x.action === 'new')) {
+      // nobody to sit next to: start the family in an empty patch near the middle of the screen, with room for
+      // partners to the right, parents above and children below
+      const cells: [number, number][] = [];
+      const n = (role: string) => relatives.filter((x) => x.action === 'new' && x.role === role).length;
+      for (let i = 1; i <= n('spouse') + n('partner') + n('sibling'); i++) cells.push([i, 0]);
+      for (let i = 0; i < n('parent'); i++) cells.push([i, -1]);
+      for (let i = 0; i < n('child'); i++) cells.push([i, 1]);
+      const others = Object.values(treeRef.current!.people).map((q) => q.position);
+      p.position = freeArea(p.position, others, cells);
+      work.people[p.id] = p;
+    }
+    // 2. new cards, each placed around this one (partners first, so children go under the couple)
+    const order = { spouse: 0, partner: 0, parent: 1, child: 2, sibling: 3 } as const;
+    for (const x of [...relatives].sort((a, b) => order[a.role] - order[b.role])) {
+      if (x.action !== 'new') continue;
+      const other = newPerson(p.position, {
+        firstName: x.firstName,
+        middleName: x.middleName,
+        knownAs: x.knownAs,
+        surname: x.surname,
+        maidenName: x.maidenName,
+        gender: x.gender,
+        birth: x.birth,
+        death: x.death,
+        sections: [
+          ...(x.notes ? [{ id: uid(), title: 'Notes', text: x.notes }] : []),
+          // brothers and sisters can't be joined by a line without a parent card, so say who they are
+          ...(x.role === 'sibling'
+            ? [{ id: uid(), title: 'Family', text: `${x.label.replace(/s$/i, '')} of ${displayName(p)} (from the same photo).` }]
+            : []),
+        ],
+      });
+      work.people[other.id] = other;
+      const r = link(x, other.id);
+      if (r) {
+        rels.push(r);
+        work.relationships.push(r);
+        other.position = placeRelative(work, other.id, p.id, how(x));
+      } else {
+        // a brother or sister: on the same row, beside
+        other.position = placeRelative(work, other.id, p.id, 'partner');
+      }
+      newPeople.push(other);
+    }
     addPerson(p);
+    newPeople.forEach(addPerson);
+    if (rels.length) updateRelationships((rs) => [...rs, ...rels], { place: false });
     setPhotoOpen(false);
     openPerson(p.id);
   };
@@ -637,7 +760,7 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
           proOptions={{ hideAttribution: true }}
         >
           <Background gap={24} color="#d9cfbf" />
-          <Controls position="bottom-left" />
+          <Controls position="bottom-left" showInteractive={false} />
           {!openPersonId && <MiniMap position="bottom-right" pannable zoomable nodeColor="#e9dfc9" />}
           <PeerCursors />
 
@@ -646,12 +769,10 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
             <button onClick={addBlank}>
               + <span className="label">New card</span>
             </button>
-            <button onClick={() => setPhotoOpen(true)}>
-              📷 <span className="label">Card from photo</span>
-            </button>
             <span className="sep" />
             <AdvancedMenu
               items={[
+                { icon: '📷', label: 'Card from photo', hint: 'Read a handwritten card or record into a new card', onClick: () => setPhotoOpen(true) },
                 { icon: '📋', label: 'Templates & backups', hint: 'Section templates; restore a backup', onClick: () => setTemplatesOpen(true) },
                 { icon: '⬇', label: 'Export', hint: 'Download everything as one JSON file', onClick: doExport },
                 { icon: '⬆', label: 'Import', hint: 'Replace the tree with an export / backup file', onClick: () => importInput.current?.click() },
@@ -664,6 +785,8 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
             </button>
             <span className="sep" />
             <SaveIndicator save={save} onSave={saveNow} readOnly={readOnly} />
+            {/* just below the toolbar, only once file storage is nearly full */}
+            <StorageWarning />
           </Panel>
 
           {cloud && <OfflineBanner link={link} />}

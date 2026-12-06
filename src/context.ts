@@ -12,7 +12,8 @@ export interface BoardCtx {
   updatePerson: (id: string, fn: (p: Person) => void) => void;
   addPerson: (p: Person) => void;
   deletePerson: (id: string) => void;
-  updateRelationships: (fn: (rels: Relationship[]) => Relationship[]) => void;
+  /** `place: false` keeps cards where they are (by default a card's first connection moves it next to the other person). */
+  updateRelationships: (fn: (rels: Relationship[]) => Relationship[], opts?: { place?: boolean }) => void;
   updateBoard: (fn: (t: Tree) => void) => void;
   replaceTree: (t: Tree) => void;
   updateRoute: (relId: string, patch: Partial<EdgeRoute>) => void;
