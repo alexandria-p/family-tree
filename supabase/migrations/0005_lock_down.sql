@@ -23,7 +23,32 @@ alter default privileges revoke execute on functions from public; -- Postgres' "
 revoke all on all tables in schema public from anon;
 revoke all on all sequences in schema public from anon;
 
--- 4. Files no tree refers to any more (removed cards, replaced photos, undone uploads). The nightly
+-- 4. Nobody but the migrations (run from GitHub Actions with the database password) changes the database's
+--    structure. Signed-in and signed-out users can't create, change, empty or drop tables or functions:
+--    they own nothing, may not create anything in any schema the app uses, and have only the row-level
+--    rights the app needs (read/add/change/remove rows, still limited by Row Level Security) — never
+--    TRUNCATE, TRIGGER or REFERENCES. (The website can't run SQL anyway: the API only reads and writes rows.)
+revoke create on schema public from public, anon, authenticated;
+revoke truncate, trigger, references on all tables in schema public from public, anon, authenticated;
+alter default privileges in schema public revoke truncate, trigger, references on tables from authenticated;
+do $$
+declare bad text;
+begin
+  select string_agg(format('%s on %s', r, what), ', ') into bad from (
+    select r, 'schema public' as what from unnest(array['anon', 'authenticated']) r
+      where has_schema_privilege(r, 'public', 'create')
+    union all
+    select r, c.relname from unnest(array['anon', 'authenticated']) r, pg_class c
+      where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p', 'v', 'm')
+        and (pg_has_role(r, c.relowner, 'usage') or has_table_privilege(r, c.oid, 'truncate')
+             or has_table_privilege(r, c.oid, 'trigger') or has_table_privilege(r, c.oid, 'references'))
+  ) x;
+  if bad is not null then
+    raise exception 'Could not stop users changing the database structure (%)', bad;
+  end if;
+end $$;
+
+-- 5. Files no tree refers to any more (removed cards, replaced photos, undone uploads). The nightly
 --    backup notes each one here the first night it sees it, and deletes it on a later night if it is
 --    still unused, after it has been backed up. Only the secret key (GitHub Actions) can use this table.
 create table if not exists public.orphan_files (

@@ -43,6 +43,12 @@ if (site) {
     });
     if (days > 14) ok(`HTTPS certificate valid for ${Math.floor(days)} more days`);
     else bad(`HTTPS certificate expires in ${Math.floor(days)} days`);
+    // Passwords only travel encrypted: the plain http:// address must send people to https://.
+    if (!site.startsWith('https://')) bad('SITE_URL should be the https:// address');
+    const plain = await fetch(site.replace(/^https:/, 'http:'), { redirect: 'manual' });
+    const to = plain.headers.get('location') ?? '';
+    if (plain.status >= 300 && plain.status < 400 && to.startsWith('https://')) ok('http:// redirects to https:// (passwords travel encrypted)');
+    else bad(`The http:// address doesn't redirect to https:// (${plain.status}) — tick "Enforce HTTPS" in Settings → Pages`);
   } catch (e) {
     bad(`Site check failed: ${e.message}`);
   }

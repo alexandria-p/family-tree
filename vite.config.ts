@@ -22,7 +22,11 @@ const buildCsp = (supabaseUrl?: string) => {
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",
-  ].join('; ');
+    // any http:// request is sent as https:// instead (not for local testing against an http://127.0.0.1 backend)
+    !sb || sb.startsWith('https:') ? 'upgrade-insecure-requests' : '',
+  ]
+    .filter(Boolean)
+    .join('; ');
 };
 
 const csp = (CSP: string): Plugin => ({

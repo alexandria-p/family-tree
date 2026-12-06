@@ -90,6 +90,18 @@ select pg_temp.expect(pg_temp.fails($$select * from public.orphan_files$$), 'sig
 select pg_temp.expect(pg_temp.fails($$select * from public.heartbeat$$), 'signed-in users cannot read the heartbeat table');
 select pg_temp.expect(pg_temp.fails($$insert into public.profiles (id, name) values ('00000000-0000-0000-0000-00000000000a','Spoof')$$), 'cannot write someone else''s profile');
 
+-- Nobody signed in can change the database's structure, not even an owner or editor
+select pg_temp.act_as('00000000-0000-0000-0000-00000000000a');
+select pg_temp.expect(pg_temp.fails($$create table public.mine (id int)$$), 'signed-in users cannot add tables');
+select pg_temp.expect(pg_temp.fails($$create function public.mine() returns int language sql as 'select 1'$$), 'signed-in users cannot add functions');
+select pg_temp.expect(pg_temp.fails($$drop table public.people$$), 'signed-in users cannot drop tables');
+select pg_temp.expect(pg_temp.fails($$alter table public.people add column x int$$), 'signed-in users cannot change tables');
+select pg_temp.expect(pg_temp.fails($$alter table public.people disable row level security$$), 'signed-in users cannot turn off Row Level Security');
+select pg_temp.expect(pg_temp.fails($$truncate public.people$$), 'signed-in users cannot empty tables');
+select pg_temp.expect(pg_temp.fails($$drop policy "members read trees" on public.trees$$), 'signed-in users cannot drop security rules');
+select pg_temp.expect(pg_temp.fails($$create trigger t before insert on public.people for each row execute function public.touch_row()$$), 'signed-in users cannot add triggers');
+select pg_temp.expect(pg_temp.fails($$drop function public.is_tree_member$$), 'signed-in users cannot drop functions');
+
 -- Signed-out (anon): nothing at all
 reset role; set role anon; select set_config('request.jwt.claim.sub', '', false);
 select pg_temp.expect(pg_temp.fails($$select * from public.people$$), 'signed-out users cannot read people');
@@ -117,6 +129,8 @@ select set_config('realtime.topic', 'tree:11111111-1111-1111-1111-111111111111',
 select pg_temp.expect(pg_temp.fails($$select * from realtime.messages$$), 'signed-out users cannot use live updates');
 select pg_temp.expect(pg_temp.fails($$select public.storage_used()$$), 'signed-out users cannot ask how much storage is used');
 select pg_temp.expect(pg_temp.fails($$select public.tree_id_from_path('x')$$), 'signed-out users cannot call any function');
+select pg_temp.expect(pg_temp.fails($$create table public.mine (id int)$$), 'signed-out users cannot add tables');
+select pg_temp.expect(pg_temp.fails($$drop table public.people$$), 'signed-out users cannot drop tables');
 select pg_temp.expect(not exists (
   select 1 from information_schema.role_table_grants where grantee = 'anon' and table_schema = 'public'
 ), 'signed-out users have no access to any table');
