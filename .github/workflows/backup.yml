@@ -38,7 +38,7 @@ jobs:
           DROPBOX_REFRESH_TOKEN: ${{ secrets.DROPBOX_REFRESH_TOKEN }}
       - name: Keep backup as an artifact (until Dropbox is set up)
         if: always() && steps.backup.outputs.destination == 'artifact'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.backup.outputs.file }}
           path: backup-out/
