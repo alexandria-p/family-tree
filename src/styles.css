@@ -360,6 +360,10 @@ button, .chip, summary, a { touch-action: manipulation; } /* no double-tap zoom 
 .map-row-top { display: flex; gap: 8px; align-items: center; }
 .swatch-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--c); flex: none; }
 .section-title-input { border-color: #a5d8dd; }
+.prefs { border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px 10px; margin: 12px 0 0; }
+.prefs legend { font-size: 12px; color: var(--muted); padding: 0 4px; }
+.prefs .check { display: flex; gap: 8px; align-items: center; font-size: 14px; }
+.prefs .check input { width: auto; margin: 0; }
 .also-list { margin: 0; padding-left: 18px; }
 .relatives .relative-row { border: 1px solid var(--line); border-left: 4px solid #0c8599; border-radius: 6px; padding: 8px; margin-top: 6px; display: flex; flex-direction: column; gap: 6px; }
 .relatives .relative-row p { margin: 0; }

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FocusEvent } from 'react';
 import { useBoard } from '../context';
+import { usePrefs } from '../prefs';
 import {
   dateKey,
   displayName,
@@ -23,7 +24,7 @@ import { storage, useFileUrl } from '../storage';
 import { fieldInUse, findTemplate, proposedFromSection, saveAsTemplate, sectionFromTemplate, templatesOf, updateTemplateFromSection } from '../templates';
 import { ApplyTemplateDialog } from './TemplatesDialog';
 import { confirmAction } from './ConfirmDialog';
-import type { CustomSection, DocItem, FieldType, Gender, Person, SectionField } from '../types';
+import type { CustomSection, DocItem, FieldType, Gender, Person, SectionField, Tree } from '../types';
 import { AdvancedMenu } from './AdvancedMenu';
 import { FuzzyDateInput } from './FuzzyDateInput';
 import { Avatar, PanelPersonContext, PField } from './Presence';
@@ -385,6 +386,7 @@ const FILTERS: { key: AttachFilter; label: string }[] = [
 const isPhotoDoc = (d: DocItem) => isImage(d.mime) && !!d.fileId;
 
 function AttachmentsSection({ person, up }: { person: Person; up: Up }) {
+  const { documentsOpen } = usePrefs();
   const input = useRef<HTMLInputElement>(null);
   const [filter, setFilter] = useState<AttachFilter>('all');
   /** New documents not yet confirmed with Done (not part of the card until then). */
@@ -408,7 +410,8 @@ function AttachmentsSection({ person, up }: { person: Person; up: Up }) {
   const dropPending = (id: string) => setPending((p) => p.filter((d) => d.id !== id));
 
   return (
-    <details className="section attachments">
+    // open or folded when the card opens: the person's preference (Your profile → Preferences)
+    <details className="section attachments" open={documentsOpen}>
       <summary>
         Documents {person.documents.length > 0 && <span className="count">📎 {person.documents.length}</span>}
       </summary>
@@ -475,6 +478,13 @@ function AttachmentsSection({ person, up }: { person: Person; up: Up }) {
   );
 }
 
+/** Groups to suggest for a document: ones already used for documents anywhere on the board, and this card's sections. */
+function docGroupSuggestions(t: Tree, person: Person): string[] {
+  const groups = Object.values(t.people).flatMap((p) => p.documents.map((d) => d.section));
+  const own = person.sections.map((s) => s.title);
+  return [...new Set([...groups, ...own].map((g) => g.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+}
+
 type DocDraft = Pick<DocItem, 'name' | 'section' | 'date' | 'icon'>;
 
 /**
@@ -498,6 +508,7 @@ function DocRow({
   onNewCancel?: () => void;
 }) {
   const url = useFileUrl(doc.fileId);
+  const { tree } = useBoard();
   const [draft, setDraft] = useState<DocDraft | null>(isNew ? { name: doc.name, section: doc.section, date: doc.date, icon: doc.icon } : null);
   const isProfile = person.profileDocId === doc.id;
   const uses = attachmentUses(person, doc.id).filter((u) => u !== 'Profile picture');
@@ -548,7 +559,19 @@ function DocRow({
             <input placeholder="Name, e.g. Death certificate" value={draft.name} autoFocus onChange={(e) => set({ name: e.target.value })} />
           </PField>
           <PField k={`doc:${doc.id}:section`}>
-            <input list="section-titles" placeholder="Group (choose or type new)" value={draft.section} onChange={(e) => set({ section: e.target.value })} />
+            <input
+              list={`doc-groups-${person.id}`}
+              placeholder="Group (optional), e.g. Certificates"
+              title="A heading to sort this card's documents under. Choose one already used, or type a new one."
+              value={draft.section}
+              onChange={(e) => set({ section: e.target.value })}
+            />
+            {/* suggestions: document groups already used on the board, plus this card's own section titles */}
+            <datalist id={`doc-groups-${person.id}`}>
+              {docGroupSuggestions(tree, person).map((g) => (
+                <option key={g} value={g} />
+              ))}
+            </datalist>
           </PField>
           <PField k={`doc:${doc.id}:date`}>
             <FuzzyDateInput value={draft.date} onChange={(date) => set({ date })} />

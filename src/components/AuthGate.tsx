@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { loadPrefs } from '../prefs';
 import type { Session } from '@supabase/supabase-js';
 import { PEER_COLORS, type Me } from '../collab';
 import { uid } from '../model';
@@ -28,8 +29,9 @@ export function AuthGate({ children }: { children: ReactNode }) {
     setReady(false);
     (async () => {
       const u = session.user;
-      const { data } = await supabase.from('profiles').select('name, initials, color').eq('id', u.id).maybeSingle();
+      const { data } = await supabase.from('profiles').select('name, initials, color, settings').eq('id', u.id).maybeSingle();
       if (!alive) return;
+      loadPrefs(data?.settings);
       const name = data?.name || (u.user_metadata?.name as string) || '';
       const me: Me = {
         id: uid(), // per tab, so two tabs of the same person show as two cursors

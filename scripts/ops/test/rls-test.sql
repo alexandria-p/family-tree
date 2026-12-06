@@ -48,6 +48,14 @@ select pg_temp.expect(pg_temp.fails($$insert into public.tree_members values ('1
 update public.trees set name = 'Hacked';
 select pg_temp.expect((select name from public.trees) = 'Test tree', 'editor cannot rename tree');
 select pg_temp.expect((select count(*) from public.profiles where name = 'Owner') = 1, 'tree-mates can read profiles');
+-- preferences: only your own, and only a small object
+update public.profiles set settings = '{"documentsOpen":false}' where name = 'Owner';
+select pg_temp.expect((select settings from public.profiles where name = 'Owner') = '{}'::jsonb, 'cannot change someone else''s preferences');
+insert into public.profiles (id, name) values (auth.uid(), 'Editor');
+update public.profiles set settings = '{"documentsOpen":false}' where id = auth.uid();
+select pg_temp.expect((select settings->>'documentsOpen' from public.profiles where id = auth.uid()) = 'false', 'saves own preferences');
+select pg_temp.expect(pg_temp.fails($$update public.profiles set settings = '[1]' where id = auth.uid()$$), 'preferences must be an object');
+select pg_temp.expect(pg_temp.fails($$update public.profiles set settings = jsonb_build_object('x', repeat('a', 9000)) where id = auth.uid()$$), 'preferences must be small');
 insert into storage.objects (bucket_id, name) values ('tree-files', '11111111-1111-1111-1111-111111111111/f1');
 select pg_temp.expect(true, 'editor uploads a file into the tree folder');
 

@@ -152,11 +152,12 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
   },
   {
     id: 'preferences',
-    title: 'Change your name, initials and colour',
+    title: 'Your profile and preferences',
     image: 'preferences.jpg',
     body: [
       'Click "You" at the top right to open your profile.',
       'Change the name others see, set your own initials (up to 3 letters), and pick a colour or a custom one with "+". Click Save.',
+      'Under Preferences, choose whether the Documents section is open when you open a card (it is, to begin with).',
       'Your preferences are saved to your account (so they follow you to other devices) and shown to everyone straight away.',
     ],
   },
