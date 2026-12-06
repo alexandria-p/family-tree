@@ -1,3 +1,4 @@
+import { prepareForOcr, type Prepared } from './ocrPrep';
 import type { FuzzyDate, Gender } from './types';
 
 /**
@@ -13,28 +14,76 @@ export interface OcrRow {
   confidence: number;
 }
 
+/** Text that looks like real writing rather than a misread texture: mostly letters/digits, some real words. */
+export function looksLikeWriting(text: string, confidence: number): boolean {
+  const t = text.replace(/\s+/g, ' ').trim();
+  const letters = (t.match(/[A-Za-z0-9]/g) ?? []).length;
+  if (letters < 2) return false;
+  // at least one real word or number (not just fragments like "ER i i")
+  if (!t.split(' ').some((w) => w.replace(/[^A-Za-z0-9]/g, '').length >= 3)) return false;
+  if (letters / t.replace(/ /g, '').length < 0.6) return false;
+  // nonsense rows are many 1–2 letter fragments
+  const words = t.split(' ');
+  const short = words.filter((w) => w.replace(/[^A-Za-z0-9]/g, '').length <= 2).length;
+  if (words.length >= 4 && short / words.length > 0.5) return false;
+  // Tesseract's confidence is unreliable for handwriting (a perfectly read "Geologist" can score 1), so only
+  // rows that are both low-confidence and short are dropped
+  return confidence >= 5 || letters >= 6;
+}
+
 export async function recognizeRows(
   image: Blob,
   onProgress?: (p: number, status: string) => void,
-): Promise<{ text: string; rows: OcrRow[] }> {
+  opts: { psm?: string } = {},
+): Promise<{ text: string; rows: OcrRow[]; prepared: Prepared | null }> {
   const { createWorker } = await import('tesseract.js');
   const base = `${import.meta.env.BASE_URL}ocr`;
+  onProgress?.(0, 'preparing photo');
+  // crop to the card and clean up the background first (see ocrPrep.ts)
+  const prepared = await prepareForOcr(image);
+  const passes = opts.psm ? [opts.psm] : ['3', '11'];
+  let pass = 0;
   const worker = await createWorker('eng', 1, {
     workerPath: `${base}/worker.min.js`,
     corePath: base,
     langPath: base,
-    logger: (m) => onProgress?.(m.progress ?? 0, m.status),
+    // one progress bar across both readings
+    logger: (m) => onProgress?.(m.status === 'recognizing text' ? (pass + (m.progress ?? 0)) / passes.length : (m.progress ?? 0), m.status),
   });
   try {
-    const { data } = await worker.recognize(image, {}, { text: true, blocks: true });
-    const rows: OcrRow[] = [];
-    for (const b of data.blocks ?? [])
-      for (const par of b.paragraphs)
-        for (const l of par.lines) {
-          const text = l.text.trim();
-          if (text) rows.push({ id: `r${rows.length}`, text, bbox: l.bbox, confidence: l.confidence });
-        }
-    return { text: data.text, rows };
+    const picture = prepared?.image ?? image;
+    // positions in the cleaned-up picture → positions in the photo shown on screen
+    const map = (b: OcrRow['bbox']): OcrRow['bbox'] => {
+      if (!prepared) return b;
+      const { crop, scale } = prepared;
+      return { x0: crop.x + b.x0 / scale, y0: crop.y + b.y0 / scale, x1: crop.x + b.x1 / scale, y1: crop.y + b.y1 / scale };
+    };
+    const lines: { text: string; bbox: OcrRow['bbox']; confidence: number }[] = [];
+    const read = async (psm: string) => {
+      await worker.setParameters({ tessedit_pageseg_mode: psm as never });
+      const { data } = await worker.recognize(picture, {}, { text: true, blocks: true });
+      const found: typeof lines = [];
+      for (const b of data.blocks ?? [])
+        for (const par of b.paragraphs)
+          for (const l of par.lines) {
+            // ruled-line fragments read as dashes/underscores at either end
+            const text = l.text.replace(/\s+/g, ' ').replace(/^[\s_—–\-=~.,|]+|[\s_—–\-=~,|]+$/g, '').trim();
+            if (text && looksLikeWriting(text, l.confidence)) found.push({ text, bbox: l.bbox, confidence: l.confidence });
+          }
+      return found;
+    };
+    // Handwriting is read inconsistently, so read twice: as a page, then as scattered text, and add any line the
+    // second reading found that the first missed (a line that doesn't overlap one already found).
+    const overlaps = (a: OcrRow['bbox'], b: OcrRow['bbox']) => {
+      const ix = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0);
+      const iy = Math.min(a.y1, b.y1) - Math.max(a.y0, b.y0);
+      return ix > 0 && iy > 0.4 * Math.min(a.y1 - a.y0, b.y1 - b.y0);
+    };
+    for (; pass < passes.length; pass++)
+      for (const l of await read(passes[pass])) if (!lines.some((m) => overlaps(m.bbox, l.bbox))) lines.push(l);
+    lines.sort((a, b) => a.bbox.y0 - b.bbox.y0 || a.bbox.x0 - b.bbox.x0);
+    const rows: OcrRow[] = lines.map((l, i) => ({ id: `r${i}`, text: l.text, bbox: map(l.bbox), confidence: l.confidence }));
+    return { text: rows.map((r) => r.text).join('\n'), rows, prepared };
   } finally {
     await worker.terminate();
   }
@@ -65,7 +114,17 @@ const MONTHS: Record<string, number> = {
 const EST = /\b(c\.|ca\.?|circa|abt\.?|about|approx\.?|est\.?|~)\s*$/i;
 
 /** Find the first date in a string. Supports 12/03/1890, 12 March 1890, March 12, 1890, March 1890, 1890. */
-export function findDate(s: string): FuzzyDate | null {
+/** Handwriting misreads inside numbers: "199%" → "1998", "l9O2" → "1902". Only touches number-like words. */
+const DIGIT_LOOKALIKES: Record<string, string> = { O: '0', o: '0', D: '0', l: '1', I: '1', '|': '1', i: '1', Z: '2', z: '2', S: '5', s: '5', $: '5', G: '6', b: '6', T: '7', B: '8', '&': '8', '%': '8', g: '9', q: '9' };
+export function fixDigits(s: string): string {
+  return s.replace(/[0-9OoDlIi|ZzSs$GbTB&%gq]{4}/g, (w) => {
+    const digits = (w.match(/\d/g) ?? []).length;
+    return digits >= 2 ? w.replace(/\D/g, (c) => DIGIT_LOOKALIKES[c] ?? c) : w;
+  });
+}
+
+export function findDate(input: string): FuzzyDate | null {
+  const s = fixDigits(input);
   const patterns: [RegExp, (m: RegExpMatchArray) => FuzzyDate][] = [
     // dd/mm/yyyy or dd-mm-yyyy or dd.mm.yyyy (day first, as used in AU/UK records)
     [/\b(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})\b/, (m) => ({ day: +m[1], month: +m[2], year: +m[3] })],
@@ -173,6 +232,11 @@ function fromLabel(text: string): Assignment | null {
 }
 
 const GENDER_RE = /^(f|m|female|male|woman|man|girl|boy)\.?$/i;
+const isGender = (t: string) => GENDER_RE.test(t.replace(/[^A-Za-z.]/g, ''));
+/** A single word that reads like an occupation: Geologist, Farmer, Tailor, Blacksmith, Seamstress… */
+const JOB_WORD = /^[A-Za-z]{4,}(ist|er|or|man|woman|maker|wright|smith|ian|ant|ent|ess|eer|ary|ic)$/i;
+/** "(née Lewis)" or any bracketed note on its own line (stray marks in front are ignored) */
+const FOLLOW_ON = /^[^A-Za-z(]{0,3}(\(.*\)?|n[ée]e\b.*)$/i;
 
 /**
  * First pass at matching rows to fields.
@@ -191,20 +255,34 @@ export function autoAssign(rows: OcrRow[]): Record<string, Assignment> {
     const a = fromLabel(r.text);
     if (a) take(r.id, a);
   }
-  // then unlabelled rows by content, in reading order
+  // the name: prefer a line of 2–4 words (a name) over a single word (often a job or a place)
+  const nameLike = (t: string) => !/\d/.test(t) && !isGender(t) && !/\bn[ée]e\b/i.test(t) && cleanName(t).length >= 1;
+  if (!used.has('fullName') && !used.has('firstName') && !used.has('surname')) {
+    const nameRow =
+      rows.find((r) => !out[r.id] && nameLike(r.text) && cleanName(r.text).length >= 2 && cleanName(r.text).length <= 4) ??
+      rows.find((r) => !out[r.id] && nameLike(r.text) && !JOB_WORD.test(r.text.trim()));
+    if (nameRow) take(nameRow.id, { target: 'fullName', value: nameRow.text.trim() });
+  }
+  // then the other unlabelled rows by content, in reading order
+  let prev: Assignment | undefined;
   for (const r of rows) {
-    if (out[r.id]) continue;
+    if (out[r.id]) {
+      prev = out[r.id];
+      continue;
+    }
     const t = r.text.trim();
-    if (GENDER_RE.test(t) && !used.has('gender')) take(r.id, { target: 'gender', value: t });
+    // "(née Lewis)" under "Wife: Emma Pagram" is the wife's maiden name, not this person's: keep it with that line
+    if (FOLLOW_ON.test(t) && prev && prev.target.startsWith('section:')) out[r.id] = { target: prev.target, value: t.replace(/^[^A-Za-z(]+/, '') };
+    else if (isGender(t) && !used.has('gender')) take(r.id, { target: 'gender', value: t.replace(/[^A-Za-z]/g, '') });
     else if (/\bn[ée]e\b/i.test(t) && !used.has('maidenName'))
-      take(r.id, { target: 'maidenName', value: t.replace(/.*\bn[ée]e\b[\s:]*/i, '') });
+      take(r.id, { target: 'maidenName', value: t.replace(/.*\bn[ée]e\b[\s:]*/i, '').replace(/[()]/g, '').trim() });
     else if (findDate(t) && /\d/.test(t)) {
       const target: Target = /\b(died|d\.|death|buried)/i.test(t) || used.has('birth') ? 'death' : 'birth';
       if (!used.has(target)) take(r.id, { target, value: t });
       else out[r.id] = { target: 'ignore', value: t };
-    } else if (!/\d/.test(t) && cleanName(t).length >= 1 && !used.has('fullName') && !used.has('firstName') && !used.has('surname'))
-      take(r.id, { target: 'fullName', value: t });
+    } else if (!/\d/.test(t) && JOB_WORD.test(t.replace(/[^A-Za-z]/g, ''))) take(r.id, { target: 'job', value: t.replace(/[^A-Za-z ]/g, '').trim() });
     else out[r.id] = { target: 'ignore', value: t };
+    prev = out[r.id];
   }
   return out;
 }

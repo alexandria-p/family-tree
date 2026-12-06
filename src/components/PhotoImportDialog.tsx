@@ -43,6 +43,8 @@ export function PhotoImportDialog({ onCreate, onClose }: { onCreate: (r: ParsedR
   const input = useRef<HTMLInputElement>(null);
   const [step, setStep] = useState<Step>('pick');
   const [image, setImage] = useState<{ url: string; w: number; h: number } | null>(null);
+  /** the part of the photo shown: the card, once it's been found */
+  const [view, setView] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
   const [progress, setProgress] = useState<{ p: number; status: string } | null>(null);
   const [rows, setRows] = useState<OcrRow[]>([]);
   const [assign, setAssign] = useState<Record<string, Assignment>>({});
@@ -75,12 +77,14 @@ export function PhotoImportDialog({ onCreate, onClose }: { onCreate: (r: ParsedR
       img.src = url;
     });
     setImage({ url, ...dims });
+    setView(null);
     setStep('match');
     setRows([]);
     setSelected(null);
     setProgress({ p: 0, status: 'starting' });
     try {
-      const { rows } = await recognizeRows(blob, (p, status) => setProgress({ p, status }));
+      const { rows, prepared } = await recognizeRows(blob, (p, status) => setProgress({ p, status }));
+      if (prepared) setView(prepared.crop);
       setRows(rows);
       setAssign(autoAssign(rows));
       if (!rows.length) setError('No writing was found in this photo. Try a sharper, brighter photo, or type the details in.');
@@ -129,6 +133,10 @@ export function PhotoImportDialog({ onCreate, onClose }: { onCreate: (r: ParsedR
               <p className="muted small">
                 The text is read on this device, and the photo is <strong>not saved</strong>.
               </p>
+              <p className="muted small">
+                Tip: take the photo straight on, in good light, with the whole card in view. The background around the card is
+                cropped away automatically. Neat capitals read best.
+              </p>
             </div>
             <FormatGuide />
           </div>
@@ -137,35 +145,60 @@ export function PhotoImportDialog({ onCreate, onClose }: { onCreate: (r: ParsedR
         {step === 'match' && image && (
           <div className="ocr-layout">
             <div className="ocr-left">
-              <div className="photo-wrap">
-                <img src={image.url} alt="Your photo" className="ocr-photo" />
-                {rows.map((r) => {
-                  const a = assign[r.id];
-                  const style = {
-                    left: `${(r.bbox.x0 / image.w) * 100}%`,
-                    top: `${(r.bbox.y0 / image.h) * 100}%`,
-                    width: `${((r.bbox.x1 - r.bbox.x0) / image.w) * 100}%`,
-                    height: `${((r.bbox.y1 - r.bbox.y0) / image.h) * 100}%`,
-                    '--c': targetColor(a?.target ?? 'ignore'),
-                  } as CSSProperties;
-                  return (
-                    <button
-                      key={r.id}
-                      className={'row-box' + (selected === r.id ? ' on' : '') + (a?.target === 'ignore' ? ' ignored' : '')}
-                      style={style}
-                      onClick={() => selectRow(r.id)}
-                      title={`"${r.text}": click to choose where it goes`}
-                      aria-label={`Row: ${r.text}`}
-                      data-label={targetLabel(a?.target ?? 'ignore')}
+              {(() => {
+                // show just the card (zoomed in) once it's been found; the whole photo until then
+                const v = view ?? { x: 0, y: 0, w: image.w, h: image.h };
+                return (
+                  <div
+                    className="photo-wrap"
+                    style={{ aspectRatio: `${v.w} / ${v.h}`, width: `min(100%, ${Math.round((460 * v.w) / v.h)}px)` }}
+                  >
+                    <img
+                      src={image.url}
+                      alt="Your photo"
+                      className="ocr-photo"
+                      style={{
+                        width: `${(image.w / v.w) * 100}%`,
+                        left: `${(-v.x / v.w) * 100}%`,
+                        top: `${(-v.y / v.h) * 100}%`,
+                      }}
                     />
-                  );
-                })}
-              </div>
+                    {rows.map((r) => {
+                      const a = assign[r.id];
+                      const ignored = (a?.target ?? 'ignore') === 'ignore';
+                      const style = {
+                        left: `${((r.bbox.x0 - v.x) / v.w) * 100}%`,
+                        top: `${((r.bbox.y0 - v.y) / v.h) * 100}%`,
+                        width: `${((r.bbox.x1 - r.bbox.x0) / v.w) * 100}%`,
+                        height: `${((r.bbox.y1 - r.bbox.y0) / v.h) * 100}%`,
+                        '--c': targetColor(a?.target ?? 'ignore'),
+                      } as CSSProperties;
+                      return (
+                        <button
+                          key={r.id}
+                          className={
+                            'row-box' +
+                            (selected === r.id ? ' on' : '') +
+                            (ignored ? ' ignored' : '') +
+                            // label beside the row (cards usually have room on the right); inside it when there isn't
+                            ((r.bbox.x1 - v.x) / v.w > 0.78 ? ' label-in' : '')
+                          }
+                          style={style}
+                          onClick={() => selectRow(r.id)}
+                          title={`"${r.text}": tap to choose where it goes`}
+                          aria-label={`Row: ${r.text}`}
+                          data-label={ignored ? undefined : targetLabel(a!.target)}
+                        />
+                      );
+                    })}
+                  </div>
+                );
+              })()}
               {progress && (
                 <div className="progress">
                   <div className="bar" style={{ width: `${Math.round(progress.p * 100)}%` }} />
                   <span>
-                    {progress.status === 'recognizing text' ? 'Reading text' : 'Loading text reader'}… {Math.round(progress.p * 100)}%
+                    {progress.status === 'recognizing text' ? 'Reading text' : progress.status === 'preparing photo' ? 'Finding the card' : 'Loading text reader'}… {Math.round(progress.p * 100)}%
                   </span>
                 </div>
               )}
