@@ -180,7 +180,7 @@ async function capture() {
   await expand('Documents');
   const img = path.join(ROOT, 'node_modules', '.tutorial-photo.png');
   await makePhoto(browser, img);
-  await page.setInputFiles('.panel details.attachments input[type=file]', img);
+  await page.setInputFiles('.panel details.attachments input.docs-upload', img);
   await page.waitForTimeout(600);
   const fresh = page.locator('.panel .doc.editing');
   await fresh.locator('input[placeholder^="Name"]').fill('Wedding photograph');

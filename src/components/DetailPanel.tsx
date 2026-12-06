@@ -461,7 +461,7 @@ function AttachmentsSection({ person, up }: { person: Person; up: Up }) {
           ))}
         </div>
       )}
-      <input ref={input} type="file" multiple accept={ATTACH_ACCEPT} hidden onChange={(e) => upload(e.target.files)} />
+      <input ref={input} className="docs-upload" type="file" multiple accept={ATTACH_ACCEPT} hidden onChange={(e) => upload(e.target.files)} />
       <div className="btn-row">
         <button className="add" onClick={() => input.current?.click()}>
           + Upload photo or file
