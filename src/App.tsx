@@ -533,7 +533,7 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
         ...notes.map((x) => ({
           id: uid(),
           title: x.label,
-          text: [[x.firstName, x.middleName, x.surname].filter(Boolean).join(' ') + (x.maidenName ? ` (née ${x.maidenName})` : ''), x.notes]
+          text: [[x.firstName, x.knownAs && `“${x.knownAs}”`, x.middleName, x.surname].filter(Boolean).join(' ') + (x.maidenName ? ` (née ${x.maidenName})` : ''), x.notes]
             .filter(Boolean)
             .join('\n'),
         })),
@@ -557,6 +557,7 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
         const other = newPerson(at, {
           firstName: x.firstName,
           middleName: x.middleName,
+          knownAs: x.knownAs,
           surname: x.surname,
           maidenName: x.maidenName,
           gender: x.gender,

@@ -112,6 +112,8 @@ export interface Relative {
   role: RelRole;
   firstName: string;
   middleName: string;
+  /** nickname: Emma "Em" Pagram, or a "Known as: Em" line under theirs */
+  knownAs: string;
   surname: string;
   maidenName: string;
   gender: Gender;
@@ -156,11 +158,13 @@ export function parseRelatives(label: string, role: RelRole, gender: Gender, tex
   const single = label.replace(/^children$/i, 'Child').replace(/^(sons|daughters|brothers|sisters|parents|partners|husbands|siblings)$/i, (w) => w.slice(0, -1)).replace(/^wives$/i, 'Wife');
   const make = (nameText: string): Relative => {
     const maiden = nameText.match(/\(?\s*n[ée]e\s+([^)]*)\)?/i);
-    const w = cleanName(nameText.replace(/\(?\s*n[ée]e\s+[^)]*\)?/i, '').replace(/\(.*?\)/g, ' '));
+    const quoted = nameText.match(QUOTED_NICK);
+    const w = cleanName(nameText.replace(/\(?\s*n[ée]e\s+[^)]*\)?/i, '').replace(QUOTED_NICK, ' ').replace(/\(.*?\)/g, ' '));
     return {
       label: single, role, gender,
       firstName: w.length > 1 ? w[0] : w[0] ?? '',
       middleName: w.length > 2 ? w.slice(1, -1).join(' ') : '',
+      knownAs: quoted ? cleanName(quoted[1] ?? quoted[2]).join(' ') : '',
       surname: w.length > 1 ? w[w.length - 1] : '',
       maidenName: maiden ? cleanName(maiden[1]).join(' ') : '',
       birth: {}, death: {}, notes: '', action: 'new',
@@ -173,6 +177,11 @@ export function parseRelatives(label: string, role: RelRole, gender: Gender, tex
   const one = people.length === 1 ? people[0] : null;
   for (const l of rest) {
     const nee = l.match(/^\(?\s*n[ée]e\s+([^)]*)\)?$/i);
+    const nick = l.match(KNOWN_AS_LINE) ?? l.match(QUOTED_ONLY);
+    if (one && nick) {
+      one.knownAs = cleanName(nick[1]).join(' ');
+      continue;
+    }
     const date = findDate(l);
     if (one && nee) one.maidenName = cleanName(nee[1]).join(' ');
     else if (one && date && /\b(d\.|died|death|dec)/i.test(l)) one.death = date;
@@ -237,6 +246,13 @@ export function findDate(input: string): FuzzyDate | null {
   }
   return null;
 }
+
+/** a nickname in quotes inside a name: Robert "Bob" Smith / Robert 'Bob' Smith */
+const QUOTED_NICK = /["“”‘’]([^"“”‘’]{2,})["“”‘’]|(?:^|\s)'([^']{2,})'(?=\s|$)/;
+/** "Known as: Em", "Nickname - Em", "aka Em" */
+/** a line that is only a nickname in quotes: "Em" */
+const QUOTED_ONLY = /^[^A-Za-z"“”‘’']{0,3}["“”‘’']\s*([A-Za-z][A-Za-z .'-]{0,30}?)\s*["“”‘’']\W*$/;
+const KNOWN_AS_LINE = /^(?:known\s+as|nick\s*names?|preferred\s+names?|called|a\.?k\.?a\.?)[\s:;.,\-–]+(.+)$/i;
 
 const cap = (w: string) => (w ? w[0].toUpperCase() + w.slice(1).toLowerCase() : w);
 const cleanName = (s: string) =>
@@ -337,10 +353,11 @@ export function autoAssign(rows: OcrRow[]): Record<string, Assignment> {
   for (const r of rows) {
     const a = fromLabel(r.text);
     // "b. 1928" right under "Husband: John Price" is the husband's, not this person's
-    if (a && (a.target === 'birth' || a.target === 'death') && prevLabel && prevLabel.target.startsWith('section:') && relationOf(prevLabel.target.slice(8)))
+    if (a && (a.target === 'birth' || a.target === 'death' || a.target === 'knownAs') && prevLabel && prevLabel.target.startsWith('section:') && relationOf(prevLabel.target.slice(8)))
       out[r.id] = { target: prevLabel.target, value: r.text.trim() };
     else if (a) take(r.id, a);
-    prevLabel = out[r.id] ?? a;
+    // a nickname or (née …) line in between doesn't break the link to the relative above
+    if (a || !(FOLLOW_ON.test(r.text.trim()) || QUOTED_ONLY.test(r.text.trim()))) prevLabel = out[r.id] ?? a;
   }
   // the name: prefer a line of 2–4 words (a name) over a single word (often a job or a place)
   const nameLike = (t: string) => !/\d/.test(t) && !isGender(t) && !/\bn[ée]e\b/i.test(t) && cleanName(t).length >= 1;
@@ -359,7 +376,8 @@ export function autoAssign(rows: OcrRow[]): Record<string, Assignment> {
     }
     const t = r.text.trim();
     // "(née Lewis)" under "Wife: Emma Pagram" is the wife's maiden name, not this person's: keep it with that line
-    if (FOLLOW_ON.test(t) && prev && prev.target.startsWith('section:')) out[r.id] = { target: prev.target, value: t.replace(/^[^A-Za-z(]+/, '') };
+    if ((FOLLOW_ON.test(t) || QUOTED_ONLY.test(t)) && prev && prev.target.startsWith('section:')) out[r.id] = { target: prev.target, value: t.replace(/^[^A-Za-z("“”‘’']+/, '') };
+    else if (QUOTED_ONLY.test(t) && !used.has('knownAs')) take(r.id, { target: 'knownAs', value: t.match(QUOTED_ONLY)![1] });
     else if (isGender(t) && !used.has('gender')) take(r.id, { target: 'gender', value: t.replace(/[^A-Za-z]/g, '') });
     else if (/\bn[ée]e\b/i.test(t) && !used.has('maidenName'))
       take(r.id, { target: 'maidenName', value: t.replace(/.*\bn[ée]e\b[\s:]*/i, '').replace(/[()]/g, '').trim() });
@@ -385,7 +403,7 @@ export function buildRecord(rows: OcrRow[], assign: Record<string, Assignment>):
     if (!a || a.target === 'ignore' || !a.value.trim()) continue;
     const v = a.value.trim();
     // a nickname in quotes inside a name: Robert "Bob" Smith (taken out before the name is split up)
-    const quoted = /["“”‘’]([^"“”‘’]{2,})["“”‘’]|(?:^|\s)'([^']{2,})'(?=\s|$)/;
+    const quoted = QUOTED_NICK;
     const q = a.target === 'fullName' || a.target === 'firstName' ? v.match(quoted) : null;
     if (q && !rec.knownAs) rec.knownAs = cleanName(q[1] ?? q[2]).join(' ');
     const name = q ? v.replace(quoted, ' ') : v;

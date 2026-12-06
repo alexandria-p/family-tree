@@ -355,7 +355,7 @@ button, .chip, summary, a { touch-action: manipulation; } /* no double-tap zoom 
 .relative-head { display: flex; gap: 8px; align-items: center; }
 .relative-head strong { flex: none; min-width: 70px; }
 .relative-head select { flex: 1; min-width: 0; }
-.row3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.row3 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
 @media (max-width: 640px) { .row3 { grid-template-columns: 1fr 1fr; } }
 .guide-two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .guide-label { font-size: 12px; font-weight: 600; margin-bottom: 4px; }

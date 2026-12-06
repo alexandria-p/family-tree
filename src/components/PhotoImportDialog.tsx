@@ -398,6 +398,7 @@ export function PhotoImportDialog({ onCreate, onClose }: { onCreate: (r: ParsedR
                           <input value={x.firstName} placeholder="First name" aria-label="First name" onChange={(e) => setRel(i, { firstName: e.target.value })} />
                           <input value={x.surname} placeholder="Surname" aria-label="Surname" onChange={(e) => setRel(i, { surname: e.target.value })} />
                           <input value={x.maidenName} placeholder="Maiden name" aria-label="Maiden name" onChange={(e) => setRel(i, { maidenName: e.target.value })} />
+                          <input value={x.knownAs} placeholder="Known as (nickname)" aria-label="Known as (nickname)" onChange={(e) => setRel(i, { knownAs: e.target.value })} />
                         </div>
                       )}
                       {x.action !== 'note' && (
