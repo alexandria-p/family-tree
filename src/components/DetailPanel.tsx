@@ -16,6 +16,10 @@ import {
   endReasonLabel,
   attachmentUses,
   attachmentFieldUses,
+  docSections,
+  setDocSections,
+  renameDocSection,
+  dropDocSection,
   fieldTypeLabel,
   DOC_ICONS,
   docIcon,
@@ -396,10 +400,9 @@ function AttachmentsSection({ person, up }: { person: Person; up: Up }) {
   const counts: Record<AttachFilter, number> = { all: person.documents.length, images: nImages, files: person.documents.length - nImages };
   const shown = person.documents.filter((d) => (filter === 'all' ? true : filter === 'images' ? isPhotoDoc(d) : !isPhotoDoc(d)));
   const groups = new Map<string, DocItem[]>();
-  for (const d of shown) {
-    const k = d.section.trim();
-    groups.set(k, [...(groups.get(k) ?? []), d]);
-  }
+  // a document in several sections is listed under each of them
+  for (const d of shown)
+    for (const k of docSections(d).length ? docSections(d) : ['']) groups.set(k, [...(groups.get(k) ?? []), d]);
   const ordered = [...groups.entries()].sort(([a], [b]) => (a === '' ? 1 : b === '' ? -1 : a.localeCompare(b)));
 
   const upload = async (files: FileList | null) => {
@@ -495,17 +498,13 @@ function goToField(fieldId: string) {
 /** Built-in parts of a card: never offered as a section to put a document in. */
 const BUILT_IN_SECTIONS = /^(details|marriages? & relationships|relationships|immediate family|documents|attachments|jobs)$/i;
 
-/**
- * Sections a document can be put in: this card's own (custom) sections. A document already in a section
- * that has since been renamed or removed keeps it as a choice, so editing it doesn't move it silently.
- */
-function docSectionChoices(person: Person, current: string): string[] {
-  const own = person.sections.map((s) => s.title.trim()).filter((t) => t && !BUILT_IN_SECTIONS.test(t));
-  const all = current.trim() && !own.includes(current.trim()) ? [...own, current.trim()] : own;
-  return [...new Set(all)];
+/** Sections a document can be put in: this card's own (custom) sections. */
+function docSectionChoices(person: Person): string[] {
+  return [...new Set(person.sections.map((s) => s.title.trim()).filter((t) => t && !BUILT_IN_SECTIONS.test(t)))];
 }
 
-type DocDraft = Pick<DocItem, 'name' | 'section' | 'date' | 'icon'>;
+type DocDraft = Pick<DocItem, 'name' | 'date' | 'icon' | 'note'> & { sections: string[] };
+const draftOf = (d: DocItem): DocDraft => ({ name: d.name, sections: docSections(d), date: d.date, icon: d.icon, note: d.note ?? '' });
 
 /**
  * One document. Read-only until "Edit"; edits are a local draft that only reaches the card (and autosave)
@@ -544,7 +543,7 @@ function DocRow({
       setAdding(false);
     }
   };
-  const [draft, setDraft] = useState<DocDraft | null>(isNew ? { name: doc.name, section: doc.section, date: doc.date, icon: doc.icon } : null);
+  const [draft, setDraft] = useState<DocDraft | null>(isNew ? draftOf(doc) : null);
   const isProfile = person.profileDocId === doc.id;
   const uses = attachmentUses(person, doc.id).filter((u) => u !== 'Profile picture');
   const fieldUses = attachmentFieldUses(person, doc.id);
@@ -552,11 +551,21 @@ function DocRow({
 
   const done = () => {
     if (!draft) return;
-    if (isNew) onNewDone?.({ ...doc, ...draft });
-    else
+    const apply = (d: DocItem) => {
+      const { sections, note, ...rest } = draft;
+      Object.assign(d, rest);
+      setDocSections(d, sections);
+      if (note?.trim()) d.note = note.trim();
+      else delete d.note;
+    };
+    if (isNew) {
+      const d = { ...doc };
+      apply(d);
+      onNewDone?.(d);
+    } else
       up((x) => {
         const d = x.documents.find((y) => y.id === doc.id);
-        if (d) Object.assign(d, draft);
+        if (d) apply(d);
       });
     setDraft(null);
   };
@@ -599,16 +608,52 @@ function DocRow({
           <PField k={`doc:${doc.id}:name`}>
             <input placeholder="Name, e.g. Death certificate" value={draft.name} autoFocus onChange={(e) => set({ name: e.target.value })} />
           </PField>
-          <PField k={`doc:${doc.id}:section`} label="Add to section (optional)">
-            {/* only this card's own sections: the document is listed under that heading in Documents */}
-            <select value={draft.section} onChange={(e) => set({ section: e.target.value })}>
-              <option value="">— None —</option>
-              {docSectionChoices(person, draft.section).map((g) => (
-                <option key={g} value={g}>
-                  {g}
-                </option>
+          <PField k={`doc:${doc.id}:section`} label="Sections (optional)">
+            {/* this card's own sections; the document is listed under each one in Documents */}
+            <div className="doc-sections">
+              {draft.sections.map((t) => (
+                <span key={t} className="chip doc-section-chip">
+                  {t}
+                  <button
+                    type="button"
+                    className="chip-x"
+                    aria-label={`Remove from ${t}`}
+                    title={`Remove from ${t}`}
+                    onClick={() => set({ sections: draft.sections.filter((x) => x !== t) })}
+                  >
+                    ✕
+                  </button>
+                </span>
               ))}
-            </select>
+              {(() => {
+                const left = docSectionChoices(person).filter((t) => !draft.sections.includes(t));
+                return left.length ? (
+                  <select
+                    className="doc-section-add"
+                    value=""
+                    aria-label="Add to a section"
+                    onChange={(e) => e.target.value && set({ sections: [...draft.sections, e.target.value] })}
+                  >
+                    <option value="">{draft.sections.length ? '+ Add to another section…' : '+ Add to a section…'}</option>
+                    {left.map((g) => (
+                      <option key={g} value={g}>
+                        {g}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  !draft.sections.length && <span className="muted small">This card has no sections of its own yet.</span>
+                );
+              })()}
+            </div>
+          </PField>
+          <PField k={`doc:${doc.id}:note`} label="Description (optional)">
+            <textarea
+              rows={2}
+              placeholder="e.g. Original kept by Aunt June; shows the family outside the farmhouse"
+              value={draft.note ?? ''}
+              onChange={(e) => set({ note: e.target.value })}
+            />
           </PField>
           <PField k={`doc:${doc.id}:date`}>
             <FuzzyDateInput value={draft.date} onChange={(date) => set({ date })} />
@@ -658,6 +703,7 @@ function DocRow({
               No file uploaded yet — placeholder record only
             </div>
           )}
+          {doc.note && <p className="doc-note small">{doc.note}</p>}
           {fieldUses.length > 0 && (
             <div className="muted small doc-uses">
               Used in{fieldUses.length > 1 ? ` ${fieldUses.length} places` : ''}:
@@ -673,7 +719,7 @@ function DocRow({
             </div>
           )}
           <div className="doc-actions">
-            <button className="link" onClick={() => setDraft({ name: doc.name, section: doc.section, date: doc.date, icon: doc.icon })}>
+            <button className="link" onClick={() => setDraft(draftOf(doc))}>
               ✎ Edit
             </button>
             {!doc.fileId && (
@@ -805,7 +851,10 @@ function CustomSectionView({
         message: `${[s.text.trim() && 'Its text', fields.length && `${fields.length} field${fields.length === 1 ? '' : 's'}`].filter(Boolean).join(' and ') || 'It'} will be removed from this card. Documents stay under Documents.`,
         confirmLabel: 'Remove section',
       }))) &&
-    up((x) => void x.sections.splice(x.sections.findIndex((y) => y.id === s.id), 1));
+    up((x) => {
+      x.sections.splice(x.sections.findIndex((y) => y.id === s.id), 1);
+      dropDocSection(x, s.title); // its documents stay on the card, just not in that section
+    });
 
   const addField = (label: string, type: FieldType) =>
     up((x) => {
@@ -852,7 +901,13 @@ function CustomSectionView({
           placeholder="Choose an existing title or type a new one"
           autoFocus={isDraft}
           value={s.title}
-          onChange={(e) => up((x) => void (sec(x).title = e.target.value))}
+          onChange={(e) =>
+            up((x) => {
+              const old = sec(x).title;
+              sec(x).title = e.target.value;
+              renameDocSection(x, old, e.target.value); // its documents follow the new title
+            })
+          }
         />
       </PField>
       {showText && (
@@ -1055,7 +1110,7 @@ function AttachmentPicker({
     if (!file) return;
     const d = await storeUpload(file);
     d.name = f.label || d.name;
-    d.section = section.title; // grouped under this section in Documents
+    setDocSections(d, [section.title]); // listed under this section in Documents
     update((x, p) => {
       p.documents.push(d);
       x.docId = d.id;
@@ -1089,7 +1144,7 @@ function AttachmentPicker({
               x.docId = e.target.value || undefined;
               // listed under this section in Documents, unless it's already in one
               const d = p.documents.find((y) => y.id === x.docId);
-              if (d && !d.section.trim() && section.title.trim()) d.section = section.title;
+              if (d && !docSections(d).length && section.title.trim()) setDocSections(d, [section.title]);
             })
           }
           aria-label={photo ? 'Choose a photo' : 'Choose a document'}

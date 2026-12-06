@@ -19,8 +19,15 @@ export interface DocItem {
   id: string;
   name: string;
   date: FuzzyDate;
-  /** Section title used to group documents; '' = ungrouped. */
+  /**
+   * Older single-section field, kept in step with `sections[0]` for compatibility.
+   * Read sections through docSections() in model.ts.
+   */
   section: string;
+  /** Titles of this card's sections the document is in (it's listed under each in Documents). */
+  sections?: string[];
+  /** Optional free-text description, e.g. where the original is or what it shows. */
+  note?: string;
   fileId?: string;
   fileName?: string;
   mime?: string;

@@ -1,4 +1,5 @@
 import type {
+  DocItem,
   FieldType,
   FuzzyDate,
   Gender,
@@ -235,10 +236,37 @@ export function allJobTitles(t: Tree): string[] {
   return sortedUnique(Object.values(t.people).flatMap((p) => p.jobs.map((j) => j.title)));
 }
 
+/** The sections a document is in (newer `sections`, or the older single `section`). */
+export function docSections(d: DocItem): string[] {
+  const list = d.sections ?? [d.section];
+  return [...new Set(list.map((x) => x.trim()).filter(Boolean))];
+}
+
+/** Put a document in exactly these sections (keeps the older `section` field in step). */
+export function setDocSections(d: DocItem, list: string[]) {
+  const clean = [...new Set(list.map((x) => x.trim()).filter(Boolean))];
+  d.sections = clean;
+  d.section = clean[0] ?? '';
+}
+
+/** A section on a card was renamed: documents in it follow, unless another section still has the old title. */
+export function renameDocSection(p: Person, from: string, to: string) {
+  const old = from.trim(), next = to.trim();
+  if (!old || !next || old === next || p.sections.some((s) => s.title.trim() === old)) return;
+  for (const d of p.documents) if (docSections(d).includes(old)) setDocSections(d, docSections(d).map((x) => (x === old ? next : x)));
+}
+
+/** A section was removed from a card: documents leave it (unless another section has the same title). */
+export function dropDocSection(p: Person, title: string) {
+  const t = title.trim();
+  if (!t || p.sections.some((s) => s.title.trim() === t)) return;
+  for (const d of p.documents) if (docSections(d).includes(t)) setDocSections(d, docSections(d).filter((x) => x !== t));
+}
+
 /** Section titles used anywhere on the board (document groups + custom sections). */
 export function allSectionTitles(t: Tree): string[] {
   return sortedUnique(
-    Object.values(t.people).flatMap((p) => [...p.documents.map((d) => d.section), ...p.sections.map((s) => s.title)]),
+    Object.values(t.people).flatMap((p) => [...p.documents.flatMap(docSections), ...p.sections.map((s) => s.title)]),
   );
 }
 
