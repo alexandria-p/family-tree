@@ -101,7 +101,8 @@ async function capture() {
   // photo: show the row-matching step with a sample handwritten-style card
   const cardImg = path.join(ROOT, 'node_modules', '.tutorial-card.png');
   await makeCard(browser, cardImg);
-  await page.click('.toolbar button:has-text("Card from photo")');
+  await page.click('.adv-menu > button');
+  await page.click('.adv-menu-list button:has-text("Card from photo")');
   await page.setInputFiles('.modal input[type=file]', cardImg);
   await page.waitForSelector('.map-row', { timeout: 120000 });
   await page.locator('.row-box').nth(1).click();

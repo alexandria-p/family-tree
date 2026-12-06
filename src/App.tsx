@@ -646,12 +646,10 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
             <button onClick={addBlank}>
               + <span className="label">New card</span>
             </button>
-            <button onClick={() => setPhotoOpen(true)}>
-              📷 <span className="label">Card from photo</span>
-            </button>
             <span className="sep" />
             <AdvancedMenu
               items={[
+                { icon: '📷', label: 'Card from photo', hint: 'Read a handwritten card or record into a new card', onClick: () => setPhotoOpen(true) },
                 { icon: '📋', label: 'Templates & backups', hint: 'Section templates; restore a backup', onClick: () => setTemplatesOpen(true) },
                 { icon: '⬇', label: 'Export', hint: 'Download everything as one JSON file', onClick: doExport },
                 { icon: '⬆', label: 'Import', hint: 'Replace the tree with an export / backup file', onClick: () => importInput.current?.click() },

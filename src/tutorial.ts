@@ -41,7 +41,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     title: 'Create a card from a photo',
     image: 'photo.jpg',
     body: [
-      'Click "📷 Card from photo" and choose a picture of a handwritten card or a record. The text is read on your device, and the photo is not saved.',
+      'Click "Advanced" at the top, then "📷 Card from photo", and choose a picture of a handwritten card or a record. The text is read on your device, and the photo is not saved.',
       'Write your card one of two ways: (A) with labels such as "Born: 12 March 1891", which are matched automatically, or (B) one item per row. Any other label, such as "Place of birth:", becomes a section. "Print blank cards" gives you a template.',
       'Next, check where each row goes. Rows are outlined on the photo in the colour of their field. Tap a row, or use its dropdown, to move it to another field, a section, or "Don\'t use". Fix any misread text there too.',
       'Finally, check the details and click "Create card".',
