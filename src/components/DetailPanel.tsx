@@ -15,6 +15,7 @@ import {
   uid,
   endReasonLabel,
   attachmentUses,
+  attachmentFieldUses,
   fieldTypeLabel,
   DOC_ICONS,
   docIcon,
@@ -479,6 +480,18 @@ function AttachmentsSection({ person, up }: { person: Person; up: Up }) {
 }
 
 /** Groups to suggest for a document: ones already used for documents anywhere on the board, and this card's sections. */
+/** Open the section holding a field, scroll to the field and briefly highlight it. */
+function goToField(fieldId: string) {
+  const el = document.querySelector<HTMLElement>(`.panel [data-field-id="${CSS.escape(fieldId)}"]`);
+  if (!el) return;
+  const sec = el.closest('details');
+  if (sec) sec.open = true;
+  el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  el.classList.remove('flash-here');
+  void el.offsetWidth; // restart the animation
+  el.classList.add('flash-here');
+}
+
 /** Built-in parts of a card: never offered as a section to put a document in. */
 const BUILT_IN_SECTIONS = /^(details|marriages? & relationships|relationships|immediate family|documents|attachments|jobs)$/i;
 
@@ -534,6 +547,7 @@ function DocRow({
   const [draft, setDraft] = useState<DocDraft | null>(isNew ? { name: doc.name, section: doc.section, date: doc.date, icon: doc.icon } : null);
   const isProfile = person.profileDocId === doc.id;
   const uses = attachmentUses(person, doc.id).filter((u) => u !== 'Profile picture');
+  const fieldUses = attachmentFieldUses(person, doc.id);
   const set = (patch: Partial<DocDraft>) => setDraft((d) => ({ ...d!, ...patch }));
 
   const done = () => {
@@ -644,7 +658,20 @@ function DocRow({
               No file uploaded yet — placeholder record only
             </div>
           )}
-          {uses.length > 0 && <div className="muted small">Used in: {uses.join(' · ')}</div>}
+          {fieldUses.length > 0 && (
+            <div className="muted small doc-uses">
+              Used in{fieldUses.length > 1 ? ` ${fieldUses.length} places` : ''}:
+              <ul>
+                {fieldUses.map((u) => (
+                  <li key={u.fieldId}>
+                    <button className="link" title="Go to this field" onClick={() => goToField(u.fieldId)}>
+                      {u.label}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           <div className="doc-actions">
             <button className="link" onClick={() => setDraft({ name: doc.name, section: doc.section, date: doc.date, icon: doc.icon })}>
               ✎ Edit
@@ -939,7 +966,7 @@ function FieldView({
   const [editing, setEditing] = useState(false);
   const k = `section:${section.id}:field:${f.id}`;
   return (
-    <div className="custom-field">
+    <div className="custom-field" data-field-id={f.id}>
       <div className="custom-field-head">
         {editing ? (
           <>
@@ -1057,7 +1084,14 @@ function AttachmentPicker({
       <div className="attach-controls">
         <select
           value={f.docId ?? ''}
-          onChange={(e) => update((x) => void (x.docId = e.target.value || undefined))}
+          onChange={(e) =>
+            update((x, p) => {
+              x.docId = e.target.value || undefined;
+              // listed under this section in Documents, unless it's already in one
+              const d = p.documents.find((y) => y.id === x.docId);
+              if (d && !d.section.trim() && section.title.trim()) d.section = section.title;
+            })
+          }
           aria-label={photo ? 'Choose a photo' : 'Choose a document'}
         >
           <option value="">{options.length ? `Choose from this card's ${photo ? 'photos' : 'documents'}…` : `No ${photo ? 'photos' : 'documents'} yet`}</option>

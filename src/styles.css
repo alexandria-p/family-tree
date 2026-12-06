@@ -507,3 +507,10 @@ button.danger-solid:hover { background: #a61e1e; }
 .local-offer p { margin: 0 0 8px; }
 .local-offer .actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .gate-actions { display: flex; gap: 8px; margin-top: 14px; }
+
+/* "Used in" on a document: one line per field, each a link to it */
+.doc-uses ul { margin: 2px 0 0; padding-left: 18px; }
+.doc-uses li { margin: 1px 0; }
+.doc-uses button.link { font-size: inherit; text-align: left; }
+.custom-field.flash-here { animation: flash-here 1.6s ease-out; border-radius: 6px; }
+@keyframes flash-here { 0%, 30% { background: #ffe8a3; box-shadow: 0 0 0 4px #ffe8a3; } 100% { background: transparent; box-shadow: none; } }

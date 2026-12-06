@@ -289,6 +289,15 @@ export function allFieldLabels(t: Tree): string[] {
   return sortedUnique(Object.values(t.people).flatMap((p) => p.sections.flatMap((s) => (s.fields ?? []).map((f) => f.label))));
 }
 
+/** Each section field on a person's card that uses an attachment (one document can be used in several). */
+export function attachmentFieldUses(p: Person, docId: string): { fieldId: string; label: string }[] {
+  return p.sections.flatMap((s) =>
+    (s.fields ?? [])
+      .filter((f) => f.docId === docId)
+      .map((f) => ({ fieldId: f.id, label: `${s.title || 'Untitled section'} › ${f.label || 'Untitled field'}` })),
+  );
+}
+
 /** Where an attachment is used on a person's card (section › field). */
 export function attachmentUses(p: Person, docId: string): string[] {
   const uses: string[] = [];
