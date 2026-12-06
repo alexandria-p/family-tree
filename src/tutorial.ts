@@ -126,7 +126,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     image: 'attachments.jpg',
     body: [
       '"Documents" is always the last section on a card. It gathers every photo and file on the card, including ones added through a section\'s fields, and shows where each one is used. Use the All / Images / Files buttons to show just photos or just other files.',
-      'Upload photos, certificates, newspaper clippings, PDFs or Word documents straight into it too. An attachment field in a section can hold a photo or a file: pick one already on the card or upload a new one. Give each one a name, an optional date (can be estimated) and a group such as "Certificates", then click Done. Cards with documents show a 📎.',
+      'Upload photos, certificates, newspaper clippings, PDFs or Word documents straight into it too. An attachment field in a section can hold a photo or a file: pick one already on the card or upload a new one. Give each one a name, an optional date (can be estimated) and a group such as "Certificates", then click Done. Cards with documents show a 📎. Don\'t have a copy yet? Click "Record without file" to note it, and "📎 Add file" on it once you have the scan or photo.',
       'To change a document\'s name, date, group or icon (shown when there\'s no picture, e.g. 📜 for a certificate), click "✎ Edit". Nothing is saved until you click Done; Cancel undoes your changes. If you try to close the card before finishing, it scrolls to the document and outlines it in red.',
       'Click "Use as profile picture" on an image, or click the round photo at the top to upload a new one.',
     ],

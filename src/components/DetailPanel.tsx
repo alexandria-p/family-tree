@@ -509,6 +509,22 @@ function DocRow({
 }) {
   const url = useFileUrl(doc.fileId);
   const { tree } = useBoard();
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [adding, setAdding] = useState(false);
+  // a record made without a file: attach the photo or scan once you have it, keeping its name, date and group
+  const addFile = async (f: File | undefined) => {
+    if (!f) return;
+    setAdding(true);
+    try {
+      const { fileId, fileName, mime } = await storeUpload(f);
+      up((x) => {
+        const d = x.documents.find((y) => y.id === doc.id);
+        if (d) Object.assign(d, { fileId, fileName, mime, name: d.name || f.name.replace(/\.[^.]+$/, '') });
+      });
+    } finally {
+      setAdding(false);
+    }
+  };
   const [draft, setDraft] = useState<DocDraft | null>(isNew ? { name: doc.name, section: doc.section, date: doc.date, icon: doc.icon } : null);
   const isProfile = person.profileDocId === doc.id;
   const uses = attachmentUses(person, doc.id).filter((u) => u !== 'Profile picture');
@@ -620,6 +636,14 @@ function DocRow({
             <button className="link" onClick={() => setDraft({ name: doc.name, section: doc.section, date: doc.date, icon: doc.icon })}>
               ✎ Edit
             </button>
+            {!doc.fileId && (
+              <>
+                <button className="link" disabled={adding} onClick={() => fileInput.current?.click()} title="Attach the photo or scan of this document">
+                  {adding ? 'Uploading…' : '📎 Add file'}
+                </button>
+                <input ref={fileInput} type="file" accept={ATTACH_ACCEPT} hidden onChange={(e) => addFile(e.target.files?.[0])} />
+              </>
+            )}
             {isImage(doc.mime) &&
               (isProfile ? (
                 <span className="badge">Profile picture</span>
