@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
+import { LimitedInput } from './Limited';
+import { LIMIT } from '../limits';
 import { useBoard } from '../context';
 import { allSectionTitles, displayName, formatDate } from '../model';
 import { sanitizeUpload } from '../images';
@@ -332,7 +334,7 @@ export function PhotoImportDialog({ onCreate, onClose }: { onCreate: (r: ParsedR
                         </select>
                       </div>
                       {isSection && (
-                        <input
+                        <LimitedInput max={LIMIT.title}
                           list="photo-section-titles"
                           className="section-title-input"
                           placeholder="Section title, e.g. Place of birth"
@@ -344,7 +346,7 @@ export function PhotoImportDialog({ onCreate, onClose }: { onCreate: (r: ParsedR
                       {isSection && relationOf(a.target.slice(8)) && (
                         <div className="muted small">→ becomes a card of their own, connected to this person</div>
                       )}
-                      <input value={a.value} onChange={(e) => setValue(r.id, e.target.value)} aria-label="Text" />
+                      <LimitedInput max={LIMIT.paragraph} value={a.value} onChange={(e) => setValue(r.id, e.target.value)} aria-label="Text" />
                       {r.firstReading && (
                         <div className="muted small other-reading">
                           Other reading: “{r.firstReading}”{' '}
@@ -385,27 +387,27 @@ export function PhotoImportDialog({ onCreate, onClose }: { onCreate: (r: ParsedR
             <div className="row2">
               <div className="field">
                 <label>First name</label>
-                <input value={rec.firstName} onChange={(e) => set({ firstName: e.target.value })} />
+                <LimitedInput max={LIMIT.name} value={rec.firstName} onChange={(e) => set({ firstName: e.target.value })} />
               </div>
               <div className="field">
                 <label>Middle name(s)</label>
-                <input value={rec.middleName} onChange={(e) => set({ middleName: e.target.value })} />
+                <LimitedInput max={LIMIT.name} value={rec.middleName} onChange={(e) => set({ middleName: e.target.value })} />
               </div>
             </div>
             <div className="row2">
               <div className="field">
                 <label>Surname</label>
-                <input value={rec.surname} onChange={(e) => set({ surname: e.target.value })} />
+                <LimitedInput max={LIMIT.name} value={rec.surname} onChange={(e) => set({ surname: e.target.value })} />
               </div>
               <div className="field">
                 <label>Maiden name</label>
-                <input value={rec.maidenName} onChange={(e) => set({ maidenName: e.target.value })} />
+                <LimitedInput max={LIMIT.name} value={rec.maidenName} onChange={(e) => set({ maidenName: e.target.value })} />
               </div>
             </div>
             <div className="row2">
               <div className="field">
                 <label>Known as (nickname)</label>
-                <input value={rec.knownAs} onChange={(e) => set({ knownAs: e.target.value })} />
+                <LimitedInput max={LIMIT.name} value={rec.knownAs} onChange={(e) => set({ knownAs: e.target.value })} />
               </div>
               <div className="field">
                 <label>Gender</label>
@@ -456,10 +458,10 @@ export function PhotoImportDialog({ onCreate, onClose }: { onCreate: (r: ParsedR
                       </div>
                       {x.action !== 'existing' && (
                         <div className="row3">
-                          <input value={x.firstName} placeholder="First name" aria-label="First name" onChange={(e) => setRel(i, { firstName: e.target.value })} />
-                          <input value={x.surname} placeholder="Surname" aria-label="Surname" onChange={(e) => setRel(i, { surname: e.target.value })} />
-                          <input value={x.maidenName} placeholder="Maiden name" aria-label="Maiden name" onChange={(e) => setRel(i, { maidenName: e.target.value })} />
-                          <input value={x.knownAs} placeholder="Known as (nickname)" aria-label="Known as (nickname)" onChange={(e) => setRel(i, { knownAs: e.target.value })} />
+                          <LimitedInput max={LIMIT.name} value={x.firstName} placeholder="First name" aria-label="First name" onChange={(e) => setRel(i, { firstName: e.target.value })} />
+                          <LimitedInput max={LIMIT.name} value={x.surname} placeholder="Surname" aria-label="Surname" onChange={(e) => setRel(i, { surname: e.target.value })} />
+                          <LimitedInput max={LIMIT.name} value={x.maidenName} placeholder="Maiden name" aria-label="Maiden name" onChange={(e) => setRel(i, { maidenName: e.target.value })} />
+                          <LimitedInput max={LIMIT.name} value={x.knownAs} placeholder="Known as (nickname)" aria-label="Known as (nickname)" onChange={(e) => setRel(i, { knownAs: e.target.value })} />
                         </div>
                       )}
                       {x.action !== 'note' && (

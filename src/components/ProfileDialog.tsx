@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { LimitedInput } from './Limited';
+import { LIMIT } from '../limits';
 import { PEER_COLORS, PEER_COLOR_NAMES, initials as deriveInitials, saveMe, type Me } from '../collab';
 import { Avatar } from './Presence';
 import { supabase } from '../supabase';
@@ -59,7 +61,7 @@ export function ProfileDialog({ me, onSave, onClose }: { me: Me | null; onSave: 
         </div>
         <div className="field">
           <label>Your name</label>
-          <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Alex Smith" />
+          <LimitedInput max={LIMIT.profileName} autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Alex Smith" />
         </div>
         <div className="field">
           <label>Initials (optional, up to 3 letters)</label>

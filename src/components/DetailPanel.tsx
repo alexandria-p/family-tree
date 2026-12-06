@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type FocusEvent } from 'react';
+import { LimitedInput, LimitedTextarea } from './Limited';
+import { CARD_WARN_BYTES, LIMIT, MAX_FILE_MB, cardBytes, fileTooBig, sizeLabel } from '../limits';
 import { useBoard } from '../context';
 import { usePrefs } from '../prefs';
 import {
@@ -33,7 +35,7 @@ import { sanitizeUpload } from '../images';
 import { storage, useFileUrl } from '../storage';
 import { fieldInUse, findTemplate, proposedFromSection, saveAsTemplate, sectionFromTemplate, templatesOf, updateTemplateFromSection } from '../templates';
 import { ApplyTemplateDialog } from './TemplatesDialog';
-import { confirmAction } from './ConfirmDialog';
+import { confirmAction, tellUser } from './ConfirmDialog';
 import type { CustomSection, DocItem, FieldType, Gender, Person, SectionField } from '../types';
 import { AdvancedMenu } from './AdvancedMenu';
 import { DocPreview } from './DocPreview';
@@ -44,11 +46,20 @@ import { Avatar, PanelPersonContext, PField } from './Presence';
 /** File types that may be shown/opened directly. Anything else (HTML, SVG, scripts…) is stored as a plain download. */
 const SAFE_MIME = /^(image\/(jpeg|png|webp|gif|heic|heif|bmp)|application\/pdf|text\/plain|audio\/[\w.+-]+|video\/(mp4|webm|quicktime))$/;
 
+/** An upload that was turned away, with the reason to show. */
+class UploadRefused extends Error {}
+
 async function storeUpload(file: File): Promise<DocItem> {
-  let blob: Blob = await sanitizeUpload(file);
+  let blob: Blob = await sanitizeUpload(file); // big photos are shrunk here, so check the size after
+  if (fileTooBig(blob)) throw new UploadRefused(`It is ${sizeLabel(blob.size)}; files can be up to ${MAX_FILE_MB} MB.`);
   if (!SAFE_MIME.test(blob.type)) blob = new Blob([blob], { type: 'application/octet-stream' });
   const fileId = uid();
-  await storage.putFile(fileId, blob);
+  try {
+    await storage.putFile(fileId, blob);
+  } catch (e) {
+    console.error('upload failed', e);
+    throw new UploadRefused(navigator.onLine ? 'The upload failed. Please try again.' : "You're offline. Try again once you're connected.");
+  }
   return {
     id: uid(),
     name: file.name.replace(/\.[^.]+$/, ''),
@@ -59,6 +70,19 @@ async function storeUpload(file: File): Promise<DocItem> {
     mime: blob.type,
     addedAt: new Date().toISOString(),
   };
+}
+
+/**
+ * Upload files, telling the person (once, for all of them) about any that couldn't be: too big, or the
+ * upload failed. Returns the documents for the ones that worked, in order.
+ */
+async function uploadFiles(files: File[]): Promise<DocItem[]> {
+  const results = await Promise.allSettled(files.map(storeUpload));
+  const failed = results.flatMap((r, i) =>
+    r.status === 'rejected' ? [`${files[i].name}: ${r.reason instanceof UploadRefused ? r.reason.message : 'the upload failed.'}`] : [],
+  );
+  if (failed.length) void tellUser(failed.length === 1 ? "This file couldn't be added" : "These files couldn't be added", failed.join('\n'));
+  return results.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []));
 }
 
 /**
@@ -98,6 +122,7 @@ export function DetailPanel({ personId, onClose }: { personId: string; onClose: 
   // an unfinished document edit has to be finished first (it would be lost)
   const switchTo = (v: 'edit' | 'read') => v !== view && (v === 'edit' || stopIfUnfinished()) && setView(v);
   const viewers = peers.filter((x) => x.openPersonId === personId);
+  const cardSize = cardBytes(p);
 
   // Broadcast which field this user is editing
   const onFocus = (e: FocusEvent) => {
@@ -141,6 +166,12 @@ export function DetailPanel({ personId, onClose }: { personId: string; onClose: 
         </div>
 
         <div className="panel-scroll">
+          {cardSize > CARD_WARN_BYTES && (
+            <p className="card-size-warning" role="status">
+              ⚠ This card is very large ({sizeLabel(cardSize)}). Changes to cards over about 250 KB may not show live for others
+              (they still save). Long stories are better uploaded as a document.
+            </p>
+          )}
           {view === 'read' ? (
             <CardReadView person={p} />
           ) : (
@@ -149,23 +180,23 @@ export function DetailPanel({ personId, onClose }: { personId: string; onClose: 
             <summary>Details</summary>
             <div className="row2">
               <PField k="firstName" label="First name">
-                <input value={p.firstName} onChange={(e) => up((x) => void (x.firstName = e.target.value))} />
+                <LimitedInput max={LIMIT.name} value={p.firstName} onChange={(e) => up((x) => void (x.firstName = e.target.value))} />
               </PField>
               <PField k="middleName" label="Middle name(s)">
-                <input value={p.middleName ?? ''} onChange={(e) => up((x) => void (x.middleName = e.target.value))} />
+                <LimitedInput max={LIMIT.name} value={p.middleName ?? ''} onChange={(e) => up((x) => void (x.middleName = e.target.value))} />
               </PField>
             </div>
             <div className="row2">
               <PField k="surname" label="Surname">
-                <input value={p.surname} onChange={(e) => up((x) => void (x.surname = e.target.value))} />
+                <LimitedInput max={LIMIT.name} value={p.surname} onChange={(e) => up((x) => void (x.surname = e.target.value))} />
               </PField>
               <PField k="maidenName" label="Maiden name">
-                <input value={p.maidenName} onChange={(e) => up((x) => void (x.maidenName = e.target.value))} />
+                <LimitedInput max={LIMIT.name} value={p.maidenName} onChange={(e) => up((x) => void (x.maidenName = e.target.value))} />
               </PField>
             </div>
             <div className="row2">
               <PField k="knownAs" label="Known as (nickname)">
-                <input
+                <LimitedInput max={LIMIT.name}
                   value={p.knownAs ?? ''}
                   placeholder="e.g. Bob, Nana"
                   title="A nickname or preferred name. It's shown in quotes after the first name on the card."
@@ -230,7 +261,8 @@ function ProfilePicture({ person, readOnly = false }: { person: Person; readOnly
 
   const upload = async (f: File | undefined) => {
     if (!f) return;
-    const d = await storeUpload(f);
+    const [d] = await uploadFiles([f]);
+    if (!d) return;
     d.name = 'Profile photo';
     updatePerson(person.id, (x) => {
       x.documents.push(d);
@@ -386,7 +418,7 @@ function JobsSection({ person, up }: { person: Person; up: Up }) {
       {person.jobs.map((j, i) => (
         <div key={j.id} className="item">
           <PField k={`job:${j.id}:title`} label="Job title">
-            <input
+            <LimitedInput max={LIMIT.title}
               list="job-titles"
               placeholder="e.g. Seamstress — choose or type a new one"
               value={j.title}
@@ -449,7 +481,9 @@ function AttachmentsSection({ person, up }: { person: Person; up: Up }) {
 
   const upload = async (files: FileList | null) => {
     if (!files) return;
-    const docs = await Promise.all([...files].map(storeUpload));
+    const docs = await uploadFiles([...files]);
+    if (input.current) input.current.value = '';
+    if (!docs.length) return;
     setPending((p) => [...p, ...docs]);
     if (input.current) input.current.value = '';
   };
@@ -533,6 +567,7 @@ function AttachmentsSection({ person, up }: { person: Person; up: Up }) {
           + From another person
         </button>
       </div>
+      <p className="muted small upload-limit">Files can be up to {MAX_FILE_MB} MB each. Large photos are made smaller automatically.</p>
     </details>
   );
 }
@@ -564,7 +599,7 @@ function SectionChipAdd({ choices, taken, onAdd }: { choices: string[]; taken: s
   if (naming)
     return (
       <span className="new-section-chip">
-        <input
+        <LimitedInput max={LIMIT.title}
           autoFocus
           placeholder="New section title"
           value={name}
@@ -654,7 +689,9 @@ function DocRow({
     if (!f) return;
     setAdding(true);
     try {
-      const { fileId, fileName, mime } = await storeUpload(f);
+      const [d] = await uploadFiles([f]);
+      if (!d) return;
+      const { fileId, fileName, mime } = d;
       upOrig((d) => Object.assign(d, { fileId, fileName, mime, name: d.name || f.name.replace(/\.[^.]+$/, '') }));
     } finally {
       setAdding(false);
@@ -673,7 +710,9 @@ function DocRow({
     if (!f || !draft) return;
     setAdding(true);
     try {
-      const { fileId, fileName, mime } = await storeUpload(f);
+      const [d] = await uploadFiles([f]);
+      if (!d) return;
+      const { fileId, fileName, mime } = d;
       if (draft.newFile?.fileId) storage.deleteFile(draft.newFile.fileId); // a replacement chosen before
       set({ newFile: { fileId, fileName, mime } });
     } finally {
@@ -785,7 +824,7 @@ function DocRow({
             Finish this first: click Done to keep your changes, or Cancel to undo them.
           </p>
           <PField k={`doc:${doc.id}:name`}>
-            <input placeholder="Name, e.g. Death certificate" value={draft.name} autoFocus onChange={(e) => set({ name: e.target.value })} />
+            <LimitedInput max={LIMIT.title} placeholder="Name, e.g. Death certificate" value={draft.name} autoFocus onChange={(e) => set({ name: e.target.value })} />
           </PField>
           {!doc.broken && (
             <div className="doc-file-row small">
@@ -838,7 +877,7 @@ function DocRow({
             </div>
           </PField>
           <PField k={`doc:${doc.id}:note`} label="Description (optional)">
-            <textarea
+            <LimitedTextarea max={LIMIT.note}
               rows={2}
               placeholder="e.g. Original kept by Aunt June; shows the family outside the farmhouse"
               value={draft.note ?? ''}
@@ -1115,7 +1154,7 @@ function CustomSectionView({
         </span>
       </summary>
       <PField k={`section:${s.id}:title`} label="Section title">
-        <input
+        <LimitedInput max={LIMIT.title}
           list="section-titles"
           placeholder="Choose an existing title or type a new one"
           autoFocus={isDraft}
@@ -1131,7 +1170,7 @@ function CustomSectionView({
       </PField>
       {showText && (
         <PField k={`section:${s.id}:text`} label="Text">
-          <textarea rows={3} value={s.text} onChange={(e) => up((x) => void (sec(x).text = e.target.value))} />
+          <LimitedTextarea max={LIMIT.paragraph} rows={3} value={s.text} onChange={(e) => up((x) => void (sec(x).text = e.target.value))} />
         </PField>
       )}
 
@@ -1192,7 +1231,7 @@ function AddFieldForm({ onAdd, onCancel }: { onAdd: (label: string, type: FieldT
       <div className="row2">
         <div className="field">
           <label>Field label</label>
-          <input
+          <LimitedInput max={LIMIT.title}
             autoFocus
             list="field-labels"
             placeholder="e.g. Regiment, Place of burial"
@@ -1244,7 +1283,7 @@ function FieldView({
       <div className="custom-field-head">
         {editing ? (
           <>
-            <input
+            <LimitedInput max={LIMIT.title}
               className="field-label-input"
               list="field-labels"
               value={f.label}
@@ -1292,9 +1331,9 @@ function FieldView({
         )}
       </div>
       <PField k={k}>
-        {f.type === 'text' && <input value={f.text ?? ''} onChange={(e) => update((x) => void (x.text = e.target.value))} />}
+        {f.type === 'text' && <LimitedInput max={LIMIT.text} value={f.text ?? ''} onChange={(e) => update((x) => void (x.text = e.target.value))} />}
         {f.type === 'paragraph' && (
-          <textarea rows={4} value={f.text ?? ''} onChange={(e) => update((x) => void (x.text = e.target.value))} />
+          <LimitedTextarea max={LIMIT.paragraph} rows={4} value={f.text ?? ''} onChange={(e) => update((x) => void (x.text = e.target.value))} />
         )}
         {f.type === 'date' && <FuzzyDateInput value={f.date ?? {}} onChange={(d) => update((x) => void (x.date = d))} />}
         {(f.type === 'photo' || f.type === 'attachment') && (
@@ -1331,7 +1370,8 @@ function AttachmentPicker({
 
   const upload = async (file: File | undefined) => {
     if (!file) return;
-    const d = await storeUpload(file);
+    const [d] = await uploadFiles([file]);
+    if (!d) return;
     d.name = f.label || d.name;
     setDocSections(d, [section.title]); // listed under this section in Documents
     update((x, p) => {
