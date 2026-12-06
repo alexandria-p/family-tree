@@ -11,6 +11,8 @@
  * 4. Uploads to Dropbox (app folder) if DROPBOX_* secrets are set, then prunes old backups
  *    (14 daily + 12 monthly). Without Dropbox it saves to ./backup-out for the workflow to keep as an
  *    GitHub artifact.
+ *    BACKUP_KIND=pre-deploy (run by deploy.yml before the site is updated) saves to the `pre-deploy`
+ *    sub-folder instead, named with the time and commit, and keeps the newest 30 there.
  * 5. Writes a heartbeat row (a real database write each night keeps the free Supabase project awake).
  *
  * Logs only counts and sizes — never family data.
@@ -18,9 +20,12 @@
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
-import { BACKUP_PREFIX, BACKUP_SUFFIX, backupsToPrune, dropbox, output, summary, supabase } from './lib.mjs';
+import { BACKUP_PREFIX, BACKUP_SUFFIX, backupsToPrune, isBackupName, dropbox, output, summary, supabase } from './lib.mjs';
 
 const started = new Date();
+const preDeploy = process.env.BACKUP_KIND === 'pre-deploy';
+const PRE_DEPLOY_FOLDER = '/pre-deploy';
+const PRE_DEPLOY_KEEP = 30;
 const db = supabase();
 const recipient = (process.env.BACKUP_AGE_RECIPIENT || '').trim(); // optional
 if (recipient && !/^age1[0-9a-z]{20,}$/.test(recipient)) throw new Error('BACKUP_AGE_RECIPIENT should be an age public key (starts with age1…)');
@@ -78,18 +83,24 @@ for (const t of trees) {
 const json = Buffer.from(JSON.stringify(out));
 const gz = gzipSync(json, { level: 9 });
 const body = recipient ? execFileSync('age', ['--encrypt', '--recipient', recipient], { input: gz, maxBuffer: 2 ** 31 }) : gz;
-const name = `${BACKUP_PREFIX}${started.toISOString().slice(0, 10)}${BACKUP_SUFFIX}${recipient ? '.age' : ''}`;
+const stamp = preDeploy
+  ? `${started.toISOString().slice(0, 19).replace('T', '-').replace(/:/g, '')}-${(process.env.GITHUB_SHA || 'local').slice(0, 7)}`
+  : started.toISOString().slice(0, 10);
+const name = `${BACKUP_PREFIX}${stamp}${BACKUP_SUFFIX}${recipient ? '.age' : ''}`;
 
 // ---- 4. upload
 const dbx = await dropbox();
 let destination;
 let pruned = [];
 if (dbx) {
-  await dbx.upload(`/${name}`, body);
+  const folder = preDeploy ? PRE_DEPLOY_FOLDER : '';
+  await dbx.upload(`${folder}/${name}`, body);
   destination = 'dropbox';
-  const existing = (await dbx.list()).map((e) => e.name);
-  pruned = backupsToPrune(existing, started);
-  for (const n of pruned) await dbx.delete(`/${n}`);
+  const existing = (await dbx.list(folder)).map((e) => e.name);
+  pruned = preDeploy
+    ? existing.filter(isBackupName).sort().reverse().slice(PRE_DEPLOY_KEEP) // names sort by time
+    : backupsToPrune(existing, started);
+  for (const n of pruned) await dbx.delete(`${folder}/${n}`);
 } else {
   mkdirSync('backup-out', { recursive: true });
   writeFileSync(`backup-out/${name}`, body);
@@ -101,16 +112,16 @@ output('file', name);
 
 // ---- 5. heartbeat
 const details = { file: name, bytes: body.length, encrypted: !!recipient, destination, ...totals, seconds: Math.round((Date.now() - started) / 1000) };
-await db.upsert('heartbeat', { source: 'nightly-backup', last_run: new Date().toISOString(), details });
+await db.upsert('heartbeat', { source: preDeploy ? 'pre-deploy-backup' : 'nightly-backup', last_run: new Date().toISOString(), details });
 
 const mb = (n) => (n / 1048576).toFixed(1) + ' MB';
 summary(
   [
-    `### ✅ Backup ${name}`,
+    `### ✅ ${preDeploy ? 'Pre-deploy backup' : 'Backup'} ${name}`,
     '',
     `| | |`,
     `|---|---|`,
-    `| Saved to | ${destination === 'dropbox' ? 'Dropbox (app folder)' : 'GitHub artifact (set up Dropbox to keep backups longer)'} |`,
+    `| Saved to | ${destination === 'dropbox' ? `Dropbox (app folder${preDeploy ? ', pre-deploy' : ''})` : 'GitHub artifact (set up Dropbox to keep backups longer)'} |`,
     `| Trees | ${totals.trees} |`,
     `| People | ${totals.people} |`,
     `| Relationships | ${totals.relationships} |`,

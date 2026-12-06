@@ -1,9 +1,16 @@
 name: Deploy to GitHub Pages
 
+# Every deploy first backs up the database and all uploaded files to Dropbox (sub-folder `pre-deploy`).
+# If that backup fails, the site is not updated.
 on:
   push:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      skip_backup:
+        description: 'Emergency only: deploy without the pre-deploy backup'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -15,7 +22,44 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  backup:
+    if: ${{ !inputs.skip_backup }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Install age (only if the optional encryption key is set)
+        if: vars.BACKUP_AGE_RECIPIENT != ''
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq age
+      - name: Back up database and files before deploying
+        id: backup
+        run: node scripts/ops/backup.mjs
+        env:
+          BACKUP_KIND: pre-deploy
+          SUPABASE_URL: ${{ vars.SUPABASE_URL || secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          BACKUP_AGE_RECIPIENT: ${{ vars.BACKUP_AGE_RECIPIENT }} # optional
+          DROPBOX_APP_KEY: ${{ secrets.DROPBOX_APP_KEY }}
+          DROPBOX_APP_SECRET: ${{ secrets.DROPBOX_APP_SECRET }}
+          DROPBOX_REFRESH_TOKEN: ${{ secrets.DROPBOX_REFRESH_TOKEN }}
+      - name: Keep backup as an artifact (until Dropbox is set up)
+        if: always() && steps.backup.outputs.destination == 'artifact'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.backup.outputs.file }}
+          path: backup-out/
+          retention-days: 14
+          if-no-files-found: error
+
   build:
+    needs: backup
+    # runs after a successful backup, or with no backup when skip_backup was ticked
+    if: ${{ !cancelled() && (needs.backup.result == 'success' || (needs.backup.result == 'skipped' && inputs.skip_backup)) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -37,6 +81,7 @@ jobs:
 
   deploy:
     needs: build
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     environment:
       name: github-pages
