@@ -136,7 +136,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     image: 'together.jpg',
     body: [
       'Everyone in the family shares one tree. Whoever is working on it right now appears at the top right. You\'ll see their cursor as they move around the board. When they open a card, their cursor is replaced by a coloured outline with their initials on that card, and the field they\'re typing in is highlighted.',
-      'Changes appear for everyone as they\'re made. If your internet connection drops, "⚠ Reconnecting…" shows next to the save status; keep working, and everyone catches up once you\'re back online.',
+      'Changes appear for everyone as they\'re made. If your internet connection drops, the screen is paused behind a "Waiting to reconnect…" notice until you\'re back online, so no change gets lost. Keep the page open; anything you\'d already changed is saved once you reconnect.',
     ],
   },
   {

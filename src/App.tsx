@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Background,
   ConnectionMode,
@@ -662,8 +663,10 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
               ❔ <span className="label">View tutorial</span>
             </button>
             <span className="sep" />
-            <SaveIndicator save={save} onSave={saveNow} link={cloud ? link : 'live'} readOnly={readOnly} />
+            <SaveIndicator save={save} onSave={saveNow} readOnly={readOnly} />
           </Panel>
+
+          {cloud && <OfflineBanner link={link} />}
 
           {cloud && Object.keys(ctx.tree.people).length === 0 && (
             <Panel position="top-center" className="empty-hint">
@@ -740,18 +743,13 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
   );
 }
 
-function SaveIndicator({ save, onSave, link, readOnly }: { save: SaveState; onSave: () => void; link: LinkStatus; readOnly: boolean }) {
+function SaveIndicator({ save, onSave, readOnly }: { save: SaveState; onSave: () => void; readOnly: boolean }) {
   if (readOnly)
     return (
       <span className="save save-saved" title="You can look at the tree but not change it. Ask the tree's owner if you need to edit.">
         View only
       </span>
     );
-  const offline = link === 'offline' && (
-    <span className="link-offline" role="status" title="Live updates paused. Your changes are still saved; others will see them when the connection is back.">
-      ⚠ Reconnecting…
-    </span>
-  );
   const label =
     save.status === 'saving'
       ? 'Saving…'
@@ -767,7 +765,60 @@ function SaveIndicator({ save, onSave, link, readOnly }: { save: SaveState; onSa
       <button className={`save save-${save.status}`} onClick={onSave} title="Autosaves every 15 seconds. Click to save now.">
         {label}
       </button>
-      {offline}
     </>
+  );
+}
+
+/** True while the browser says it has a network connection. */
+function useBrowserOnline() {
+  const [online, setOnline] = useState(() => navigator.onLine);
+  useEffect(() => {
+    const up = () => setOnline(true);
+    const down = () => setOnline(false);
+    window.addEventListener('online', up);
+    window.addEventListener('offline', down);
+    return () => {
+      window.removeEventListener('online', up);
+      window.removeEventListener('offline', down);
+    };
+  }, []);
+  return online;
+}
+
+/**
+ * While the site can't reach the shared tree (internet down, live channel down, or still connecting after a few
+ * seconds) the whole page is blocked behind a centred notice, so nobody makes changes that can't be saved or shared.
+ */
+function OfflineBanner({ link }: { link: LinkStatus }) {
+  const online = useBrowserOnline();
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (link !== 'connecting') return setSlow(false);
+    const t = window.setTimeout(() => setSlow(true), 5000);
+    return () => window.clearTimeout(t);
+  }, [link]);
+  const blocked = !online || link === 'offline' || (link === 'connecting' && slow);
+  useEffect(() => {
+    if (!blocked) return;
+    // no typing into a field that still has focus, no clicks, no keyboard shortcuts
+    const root = document.getElementById('root');
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    root?.setAttribute('inert', '');
+    return () => root?.removeAttribute('inert');
+  }, [blocked]);
+  if (!blocked) return null;
+  return createPortal(
+    <div className="offline-overlay" role="alertdialog" aria-modal="true" aria-labelledby="offline-title" aria-describedby="offline-text">
+      <div className="offline-box">
+        <span className="spinner" aria-hidden="true" />
+        <h2 id="offline-title">{online ? 'Connection lost' : 'You are offline'}</h2>
+        <p className="offline-wait">Waiting to reconnect…</p>
+        <p id="offline-text">
+          The family tree can&rsquo;t be changed until the connection is back. Anything you&rsquo;d already changed is kept and
+          will be saved as soon as you&rsquo;re reconnected — please keep this page open.
+        </p>
+      </div>
+    </div>,
+    document.body,
   );
 }
