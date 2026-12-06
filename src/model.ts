@@ -4,6 +4,7 @@ import type {
   Gender,
   ParentLink,
   Person,
+  Relationship,
   Tree,
   Union,
   UnionKind,
@@ -295,4 +296,96 @@ export function attachmentUses(p: Person, docId: string): string[] {
   for (const s of p.sections)
     for (const f of s.fields ?? []) if (f.docId === docId) uses.push(`${s.title || 'Untitled section'} › ${f.label || 'Untitled field'}`);
   return uses;
+}
+
+// ---------- placing cards ----------
+
+/** Card size on the board and the usual spacing between related cards (the example tree uses the same). */
+export const CARD_W = 230;
+export const CARD_H = 92;
+export const GAP_X = 380;
+export const GAP_Y = 250;
+
+type Pos = { x: number; y: number };
+
+/** True if a card at `pos` would overlap one of the others (with some breathing room). */
+export function overlaps(pos: Pos, others: Pos[]): boolean {
+  return others.some((o) => Math.abs(o.x - pos.x) < CARD_W + 40 && Math.abs(o.y - pos.y) < CARD_H + 60);
+}
+
+/** The nearest free spot to `start`, trying positions along a row (`row`) or out to the sides first. */
+export function freeSpot(start: Pos, others: Pos[], prefer: 'row' | 'right' | 'left' = 'row'): Pos {
+  const tries: Pos[] = [start];
+  for (let i = 1; i < 30; i++) {
+    if (prefer === 'right') tries.push({ x: start.x + i * GAP_X, y: start.y });
+    else if (prefer === 'left') tries.push({ x: start.x - i * GAP_X, y: start.y });
+    else tries.push({ x: start.x + i * GAP_X, y: start.y }, { x: start.x - i * GAP_X, y: start.y });
+  }
+  return tries.find((p) => !overlaps(p, others)) ?? { x: start.x, y: start.y + GAP_Y };
+}
+
+/**
+ * Where to put `movingId` now that it's connected to `anchorId`:
+ *  - husband / wife / partner: beside them (right, else left);
+ *  - child: below the parent (between both parents if there are two), next to any brothers and sisters;
+ *  - parent: above the child, beside the other parent if there is one.
+ */
+export function placeRelative(t: Tree, movingId: string, anchorId: string, how: 'partner' | 'child' | 'parent'): Pos {
+  const anchor = t.people[anchorId];
+  const others = Object.values(t.people)
+    .filter((p) => p.id !== movingId)
+    .map((p) => p.position);
+  if (!anchor) return t.people[movingId]?.position ?? { x: 0, y: 0 };
+  const a = anchor.position;
+  if (how === 'partner') {
+    const right = freeSpot({ x: a.x + GAP_X, y: a.y }, others, 'right');
+    const left = freeSpot({ x: a.x - GAP_X, y: a.y }, others, 'left');
+    return Math.abs(right.x - a.x) <= Math.abs(left.x - a.x) ? right : left;
+  }
+  if (how === 'child') {
+    // the parent's other half (their partner), so the child sits under the couple
+    const partner = unionsOf(t, anchorId)
+      .map((u) => t.people[otherSide(u, anchorId)])
+      .find((p) => p && p.id !== movingId);
+    const cx = partner ? (a.x + partner.position.x) / 2 : a.x;
+    const siblings = childrenOf(t, anchorId)
+      .filter((id) => id !== movingId)
+      .map((id) => t.people[id]?.position)
+      .filter(Boolean) as Pos[];
+    if (siblings.length) {
+      // next to the rightmost brother or sister, on their row
+      const last = siblings.reduce((m, p) => (p.x > m.x ? p : m));
+      return freeSpot({ x: last.x + GAP_X, y: last.y }, others, 'right');
+    }
+    return freeSpot({ x: cx, y: Math.max(a.y, partner?.position.y ?? a.y) + GAP_Y }, others);
+  }
+  // parent: beside the other parent if there is one, else above the child
+  const otherParent = parentsOf(t, anchorId)
+    .filter((id) => id !== movingId)
+    .map((id) => t.people[id]?.position)
+    .find(Boolean);
+  if (otherParent) return freeSpot({ x: otherParent.x + GAP_X, y: otherParent.y }, others);
+  return freeSpot({ x: a.x, y: a.y - GAP_Y }, others);
+}
+
+/** How a new relationship joins two people, from the point of view of placing `movingId` next to the other. */
+export function placementFor(r: Relationship, movingId: string): { anchorId: string; how: 'partner' | 'child' | 'parent' } {
+  if (r.kind === 'union') return { anchorId: r.aId === movingId ? r.bId : r.aId, how: 'partner' };
+  return r.childId === movingId ? { anchorId: r.parentId, how: 'child' } : { anchorId: r.childId, how: 'parent' };
+}
+
+/**
+ * The free spot nearest `start` with room around it for a small family: the cells given as offsets in card-spacing
+ * steps (e.g. [1, 0] = a partner to the right, [0, -1] = a parent above) must be empty too.
+ */
+export function freeArea(start: Pos, others: Pos[], cells: [number, number][]): Pos {
+  const fits = (p: Pos) => [[0, 0] as [number, number], ...cells].every(([cx, cy]) => !overlaps({ x: p.x + cx * GAP_X, y: p.y + cy * GAP_Y }, others));
+  for (let ring = 0; ring < 12; ring++)
+    for (let gy = -ring; gy <= ring; gy++)
+      for (let gx = -ring; gx <= ring; gx++) {
+        if (Math.max(Math.abs(gx), Math.abs(gy)) !== ring) continue;
+        const p = { x: start.x + gx * GAP_X, y: start.y + gy * GAP_Y };
+        if (fits(p)) return p;
+      }
+  return start;
 }

@@ -71,7 +71,7 @@ export function LocalCardsOffer() {
       for (const p of people) if (!taken.has(p.id)) addPerson({ ...p, position: { x: p.position.x + dx, y: p.position.y } } as Person);
       const haveRels = new Set(tree.relationships.map((r) => r.id));
       const rels: Relationship[] = found.relationships.filter((r) => !haveRels.has(r.id));
-      if (rels.length) updateRelationships((rs) => [...rs, ...rels]);
+      if (rels.length) updateRelationships((rs) => [...rs, ...rels], { place: false });
       const haveTpl = new Set((tree.templates ?? []).map((t) => t.id));
       const tpls: SectionTemplate[] = (found.templates ?? []).filter((t) => !haveTpl.has(t.id));
       if (tpls.length) updateBoard((t) => void (t.templates = [...(t.templates ?? []), ...tpls]));
