@@ -22,6 +22,8 @@ export function supabase() {
     return res;
   }
 
+  // A stable sort for paging, by each table's primary key (supabase/migrations/0001_init.sql).
+  const ORDER = { trees: 'created_at,id', tree_members: 'tree_id,user_id', heartbeat: 'source' };
   return {
     url,
     /** Every row of a table (paged), optionally filtered with a PostgREST query string. */
@@ -29,7 +31,7 @@ export function supabase() {
       const out = [];
       for (let offset = 0; ; offset += 1000) {
         const sep = query ? '&' : '';
-        const res = await req(`/rest/v1/${table}?${query}${sep}limit=1000&offset=${offset}&order=${table === 'trees' ? 'created_at' : 'id'}`);
+        const res = await req(`/rest/v1/${table}?${query}${sep}limit=1000&offset=${offset}&order=${ORDER[table] ?? 'id'}`);
         const page = await res.json();
         out.push(...page);
         if (page.length < 1000) return out;

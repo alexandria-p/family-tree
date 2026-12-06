@@ -216,8 +216,23 @@ function ProfilePicture({ person }: { person: Person }) {
 }
 
 function FamilySection({ person }: { person: Person }) {
-  const { tree, focusPerson, openPerson } = useBoard();
+  const { tree, focusPerson, openPerson, openRelDialog, updateRelationships } = useBoard();
   const groups = immediateFamily(tree, person.id);
+  /** The stored line behind a direct relation (parent, partner, child). Siblings, grandparents… are derived, so have none. */
+  const relFor = (group: string, otherId: string) => {
+    const links = parentLinks(tree);
+    if (group === 'Parents') return links.find((r) => r.parentId === otherId && r.childId === person.id);
+    if (group === 'Children') return links.find((r) => r.parentId === person.id && r.childId === otherId);
+    if (group === 'Spouses & partners') return unionsOf(tree, person.id).find((u) => otherSide(u, person.id) === otherId);
+  };
+  const removeRel = async (relId: string, otherId: string, role: string) => {
+    const ok = await confirmAction({
+      title: 'Are you sure you want to remove this connection?',
+      message: `${displayName(tree.people[otherId])} will no longer be shown as ${displayName(person)}'s ${role.toLowerCase()}. Both cards stay on the board.`,
+      confirmLabel: 'Remove connection',
+    });
+    if (ok) updateRelationships((rels) => rels.filter((r) => r.id !== relId));
+  };
   return (
     <details open className="section">
       <summary>Immediate family</summary>
@@ -226,18 +241,42 @@ function FamilySection({ person }: { person: Person }) {
         <div key={g.label} className="family-group">
           <h4>{g.label}</h4>
           <div className="chips">
-            {g.people.map(({ id, role }) => (
-              <button
-                key={id + role}
-                className="chip"
-                onClick={() => {
-                  focusPerson(id);
-                  openPerson(id);
-                }}
-              >
-                <span className="chip-role">{role}</span> {displayName(tree.people[id])}
-              </button>
-            ))}
+            {g.people.map(({ id, role }) => {
+              const rel = relFor(g.label, id);
+              return (
+                <span key={id + role} className={'chip-wrap' + (rel ? ' has-actions' : '')}>
+                  <button
+                    className="chip"
+                    onClick={() => {
+                      focusPerson(id);
+                      openPerson(id);
+                    }}
+                  >
+                    <span className="chip-role">{role}</span> {displayName(tree.people[id])}
+                  </button>
+                  {rel && (
+                    <>
+                      <button
+                        className="chip-act"
+                        title="Edit this connection"
+                        aria-label={`Edit connection to ${displayName(tree.people[id])}`}
+                        onClick={() => openRelDialog({ mode: 'edit', relId: rel.id })}
+                      >
+                        ✎
+                      </button>
+                      <button
+                        className="chip-act danger"
+                        title="Remove this connection"
+                        aria-label={`Remove connection to ${displayName(tree.people[id])}`}
+                        onClick={() => removeRel(rel.id, id, role)}
+                      >
+                        ✕
+                      </button>
+                    </>
+                  )}
+                </span>
+              );
+            })}
           </div>
         </div>
       ))}
