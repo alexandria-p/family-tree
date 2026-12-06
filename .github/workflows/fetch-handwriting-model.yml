@@ -1,0 +1,60 @@
+name: Fetch handwriting model
+
+# Downloads the TrOCR handwriting model (used only by "Card from photo") from Hugging Face and commits it into
+# public/trocr/, so the site serves it itself and every build uses the same, fixed model.
+# Runs when this file changes on a branch, or by hand. Re-running replaces the files with the same version.
+on:
+  push:
+    branches-ignore: [main]
+    paths: ['.github/workflows/fetch-handwriting-model.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fetch-handwriting-model-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      MODEL: Xenova/trocr-small-handwritten
+      # a fixed revision of the model, so the files never change underneath us
+      REVISION: main
+      DEST: public/trocr/Xenova/trocr-small-handwritten
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download the model files
+        run: |
+          set -euo pipefail
+          echo "Files in $MODEL:"
+          curl -fsSL "https://huggingface.co/api/models/$MODEL/tree/$REVISION/onnx" \
+            | python3 -c "import sys,json; [print(f\"{x['size']/1e6:8.1f} MB  {x['path']}\") for x in json.load(sys.stdin)]"
+          sha=$(curl -fsSL "https://huggingface.co/api/models/$MODEL/revision/$REVISION" | python3 -c "import sys,json; print(json.load(sys.stdin)['sha'])")
+          echo "Revision: $sha"
+          mkdir -p "$DEST/onnx"
+          for f in config.json generation_config.json preprocessor_config.json tokenizer.json tokenizer_config.json \
+                   special_tokens_map.json vocab.json merges.txt \
+                   onnx/encoder_model_quantized.onnx onnx/decoder_model_merged_quantized.onnx; do
+            if curl -fsSL -o "$DEST/$f" "https://huggingface.co/$MODEL/resolve/$sha/$f"; then
+              echo "got $f ($(du -h "$DEST/$f" | cut -f1))"
+            else
+              rm -f "$DEST/$f"; echo "not in the model: $f"
+            fi
+          done
+          # GitHub refuses files over 100 MB
+          big=$(find "$DEST" -size +95M)
+          if [ -n "$big" ]; then echo "Too big for GitHub: $big"; exit 1; fi
+          echo "$MODEL @ $sha" > "$DEST/SOURCE.txt"
+          du -sh "$DEST"
+      - name: Commit the model
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/trocr
+          if git diff --cached --quiet; then echo "Model already committed."; exit 0; fi
+          git commit -m "Add the TrOCR handwriting model (Xenova/trocr-small-handwritten, quantized)"
+          git push
