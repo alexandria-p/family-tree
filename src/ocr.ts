@@ -43,6 +43,7 @@ export async function recognizeRows(
 export interface ParsedRecord {
   firstName: string;
   middleName: string;
+  knownAs: string;
   surname: string;
   maidenName: string;
   gender: Gender;
@@ -53,7 +54,7 @@ export interface ParsedRecord {
 }
 
 export const emptyRecord = (): ParsedRecord => ({
-  firstName: '', middleName: '', surname: '', maidenName: '', gender: 'unknown',
+  firstName: '', middleName: '', knownAs: '', surname: '', maidenName: '', gender: 'unknown',
   birth: {}, death: {}, jobs: [], sections: [],
 });
 
@@ -114,6 +115,7 @@ export type Target =
   | 'fullName'
   | 'firstName'
   | 'middleName'
+  | 'knownAs'
   | 'surname'
   | 'maidenName'
   | 'gender'
@@ -127,6 +129,7 @@ export const TARGET_LABELS: Record<Exclude<Target, `section:${string}`>, string>
   fullName: 'Full name (first, middle, surname)',
   firstName: 'First name',
   middleName: 'Middle name(s)',
+  knownAs: 'Known as (nickname)',
   surname: 'Surname',
   maidenName: 'Maiden name',
   gender: 'Gender',
@@ -145,6 +148,7 @@ const LABELS: [RegExp, Target][] = [
   [/^(?:full\s+)?name/i, 'fullName'],
   [/^(?:first|given|christian|fore)\s*names?/i, 'firstName'],
   [/^middle\s*names?/i, 'middleName'],
+  [/^(?:known\s+as|nick\s*names?|preferred\s+names?|called|a\.?k\.?a\.?)/i, 'knownAs'],
   [/^(?:surname|last\s*name|family\s*name)/i, 'surname'],
   [/^(?:n[ée]e|maiden(?:\s*name)?)/i, 'maidenName'],
   [/^(?:gender|sex)/i, 'gender'],
@@ -215,9 +219,14 @@ export function buildRecord(rows: OcrRow[], assign: Record<string, Assignment>):
     const a = assign[r.id];
     if (!a || a.target === 'ignore' || !a.value.trim()) continue;
     const v = a.value.trim();
+    // a nickname in quotes inside a name: Robert "Bob" Smith (taken out before the name is split up)
+    const quoted = /["“”‘’]([^"“”‘’]{2,})["“”‘’]|(?:^|\s)'([^']{2,})'(?=\s|$)/;
+    const q = a.target === 'fullName' || a.target === 'firstName' ? v.match(quoted) : null;
+    if (q && !rec.knownAs) rec.knownAs = cleanName(q[1] ?? q[2]).join(' ');
+    const name = q ? v.replace(quoted, ' ') : v;
     switch (a.target) {
       case 'fullName': {
-        const w = cleanName(v.replace(/\bn[ée]e\b.*$/i, '')).filter((x) => !/^(Mr|Mrs|Miss|Ms|Dr|Rev)$/i.test(x));
+        const w = cleanName(name.replace(/\bn[ée]e\b.*$/i, '')).filter((x) => !/^(Mr|Mrs|Miss|Ms|Dr|Rev)$/i.test(x));
         if (w.length === 1) rec.surname = w[0];
         else if (w.length > 1) {
           rec.firstName = w[0];
@@ -227,13 +236,16 @@ export function buildRecord(rows: OcrRow[], assign: Record<string, Assignment>):
         break;
       }
       case 'firstName': {
-        const w = cleanName(v);
+        const w = cleanName(name);
         rec.firstName = w[0] ?? '';
         if (w.length > 1 && !rec.middleName) rec.middleName = w.slice(1).join(' ');
         break;
       }
       case 'middleName':
         rec.middleName = cleanName(v).join(' ');
+        break;
+      case 'knownAs':
+        rec.knownAs = cleanName(v).join(' ');
         break;
       case 'surname':
         rec.surname = cleanName(v).join(' ');

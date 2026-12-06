@@ -52,7 +52,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     title: 'Fill in someone\'s details',
     image: 'details.jpg',
     body: [
-      'Click a card to open it. Edit first, middle and last names, maiden name, gender, and birth and death dates.',
+      'Click a card to open it. Edit first, middle and last names, maiden name, the name they were known as (a nickname, shown in quotes on the card), gender, and birth and death dates.',
       'Dates can be partial (just a year, or a month and year). Tick "est." if a date is estimated: it shows as "c. 1890".',
       'Close the card with ✕, or just click anywhere on the board. Removing anything (a field, a section, a document or a person) always asks "Are you sure?" first.',
     ],

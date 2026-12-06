@@ -27,7 +27,7 @@ export function sampleTree(): Tree {
     ],
   };
   const arthur = p(1, 0, {
-    firstName: 'Arthur', middleName: 'James', surname: 'Whitmore', gender: 'male',
+    firstName: 'Arthur', middleName: 'James', knownAs: 'Art', surname: 'Whitmore', gender: 'male',
     birth: { year: 1880, estimated: true }, death: { year: 1944 },
     jobs: [{ id: uid(), title: 'Coal miner', start: { year: 1895, estimated: true }, end: {} }],
     sections: [

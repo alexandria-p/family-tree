@@ -23,6 +23,7 @@ export function newPerson(position = { x: 0, y: 0 }, fields: Partial<Person> = {
     id: uid(),
     firstName: '',
     middleName: '',
+    knownAs: '',
     surname: '',
     maidenName: '',
     gender: 'unknown',
@@ -40,7 +41,10 @@ export function newPerson(position = { x: 0, y: 0 }, fields: Partial<Person> = {
 
 export function displayName(p: Person | undefined): string {
   if (!p) return 'Unknown';
-  const n = [p.firstName, p.middleName, p.surname].filter(Boolean).join(' ').trim();
+  const nick = p.knownAs?.trim();
+  // the nickname in quotes after the first name, unless it's the same as the first name: Robert “Bob” Smith
+  const known = nick && nick.toLowerCase() !== p.firstName.trim().toLowerCase() ? `“${nick}”` : '';
+  const n = [p.firstName, known, p.middleName, p.surname].map((x) => x?.trim()).filter(Boolean).join(' ');
   return n || 'Unnamed person';
 }
 

@@ -25,7 +25,7 @@ function targetColor(t: Target): string {
   if (t.startsWith('section:')) return '#0c8599';
   return (
     {
-      fullName: '#7048e8', firstName: '#7048e8', middleName: '#9775fa', surname: '#5f3dc4',
+      fullName: '#7048e8', firstName: '#7048e8', middleName: '#9775fa', knownAs: '#be4bdb', surname: '#5f3dc4',
       maidenName: '#d6336c', gender: '#e67700', birth: '#2f9e44', death: '#495057', job: '#845422',
     } as Record<string, string>
   )[t];
@@ -268,14 +268,20 @@ export function PhotoImportDialog({ onCreate, onClose }: { onCreate: (r: ParsedR
                 <input value={rec.maidenName} onChange={(e) => set({ maidenName: e.target.value })} />
               </div>
             </div>
-            <div className="field">
-              <label>Gender</label>
-              <select value={rec.gender} onChange={(e) => set({ gender: e.target.value as Gender })}>
-                <option value="female">Female</option>
-                <option value="male">Male</option>
-                <option value="other">Other</option>
-                <option value="unknown">Unknown</option>
-              </select>
+            <div className="row2">
+              <div className="field">
+                <label>Known as (nickname)</label>
+                <input value={rec.knownAs} onChange={(e) => set({ knownAs: e.target.value })} />
+              </div>
+              <div className="field">
+                <label>Gender</label>
+                <select value={rec.gender} onChange={(e) => set({ gender: e.target.value as Gender })}>
+                  <option value="female">Female</option>
+                  <option value="male">Male</option>
+                  <option value="other">Other</option>
+                  <option value="unknown">Unknown</option>
+                </select>
+              </div>
             </div>
             <div className="row2">
               <div className="field">

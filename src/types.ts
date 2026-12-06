@@ -76,6 +76,8 @@ export interface Person {
   firstName: string;
   /** Middle name(s). Optional for data saved before this field existed. */
   middleName?: string;
+  /** Nickname or preferred name ("Bob"), shown in quotes after the first name. Optional for older data. */
+  knownAs?: string;
   surname: string;
   maidenName: string;
   gender: Gender;

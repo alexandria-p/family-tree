@@ -146,7 +146,7 @@ async function capture() {
   await shot('family.jpg');
 
   // jobs
-  await open("Arthur James");
+  await open("Arthur “Art” James");
   await expand('Jobs');
   await page.locator('.panel details.section > summary', { hasText: 'Jobs' }).scrollIntoViewIfNeeded();
   await hl('.panel details.section:has(> summary:has-text("Jobs"))');

@@ -127,6 +127,14 @@ export function DetailPanel({ personId, onClose }: { personId: string; onClose: 
               </PField>
             </div>
             <div className="row2">
+              <PField k="knownAs" label="Known as (nickname)">
+                <input
+                  value={p.knownAs ?? ''}
+                  placeholder="e.g. Bob, Nana"
+                  title="A nickname or preferred name. It's shown in quotes after the first name on the card."
+                  onChange={(e) => up((x) => void (x.knownAs = e.target.value))}
+                />
+              </PField>
               <PField k="gender" label="Gender">
                 <select value={p.gender} onChange={(e) => up((x) => void (x.gender = e.target.value as Gender))}>
                   <option value="female">Female</option>
