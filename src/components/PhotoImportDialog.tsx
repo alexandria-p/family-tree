@@ -100,6 +100,13 @@ export function PhotoImportDialog({ onCreate, onClose }: { onCreate: (r: ParsedR
 
   const setTarget = (id: string, target: Target) => setAssign((a) => ({ ...a, [id]: { ...a[id], target } }));
   const setValue = (id: string, value: string) => setAssign((a) => ({ ...a, [id]: { ...a[id], value } }));
+  /** Swap a row's two readings (handwriting reader ↔ first reading) and match the row again. */
+  const swapReading = (id: string) => {
+    const next = rows.map((r) => (r.id === id && r.firstReading ? { ...r, text: r.firstReading, firstReading: r.text } : r));
+    setRows(next);
+    const again = autoAssign(next)[id];
+    if (again) setAssign((a) => ({ ...a, [id]: again }));
+  };
 
   const selectRow = (id: string) => {
     setSelected(id);
@@ -226,7 +233,7 @@ export function PhotoImportDialog({ onCreate, onClose }: { onCreate: (r: ParsedR
                 <div className="progress">
                   <div className="bar" style={{ width: `${Math.round(progress.p * 100)}%` }} />
                   <span>
-                    {progress.status === 'recognizing text' ? 'Reading text' : progress.status === 'preparing photo' ? 'Finding the card' : 'Loading text reader'}… {Math.round(progress.p * 100)}%
+                    {progressLabel(progress.status)}… {Math.round(progress.p * 100)}%
                   </span>
                 </div>
               )}
@@ -292,6 +299,14 @@ export function PhotoImportDialog({ onCreate, onClose }: { onCreate: (r: ParsedR
                         <div className="muted small">→ becomes a card of their own, connected to this person</div>
                       )}
                       <input value={a.value} onChange={(e) => setValue(r.id, e.target.value)} aria-label="Text" />
+                      {r.firstReading && (
+                        <div className="muted small other-reading">
+                          Other reading: “{r.firstReading}”{' '}
+                          <button type="button" className="link" onClick={() => swapReading(r.id)}>
+                            Use this instead
+                          </button>
+                        </div>
+                      )}
                       {date && <div className="muted small">→ {formatDate(date)}</div>}
                       {isDate && a.value && !date && (
                         <div className="warning small">Couldn't read a date here. Fix the text, e.g. 12 March 1891.</div>
@@ -503,4 +518,13 @@ function FormatGuide() {
       </a>
     </div>
   );
+}
+
+/** What the photo step is doing, in words. */
+function progressLabel(status: string): string {
+  if (status === 'preparing photo') return 'Finding the card';
+  if (status === 'recognizing text') return 'Finding the rows of writing';
+  if (status === 'loading handwriting reader') return 'Loading the handwriting reader (first time only)';
+  if (status === 'reading handwriting') return 'Reading the handwriting';
+  return 'Loading text reader';
 }

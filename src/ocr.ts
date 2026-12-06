@@ -12,6 +12,8 @@ export interface OcrRow {
   /** Position in the image, in image pixels. */
   bbox: { x0: number; y0: number; x1: number; y1: number };
   confidence: number;
+  /** The first reading (Tesseract), when the handwriting reader's was used instead. */
+  firstReading?: string;
 }
 
 /** Text that looks like real writing rather than a misread texture: mostly letters/digits, some real words. */
@@ -34,7 +36,7 @@ export function looksLikeWriting(text: string, confidence: number): boolean {
 export async function recognizeRows(
   image: Blob,
   onProgress?: (p: number, status: string) => void,
-  opts: { psm?: string } = {},
+  opts: { psm?: string; handwriting?: boolean } = {},
 ): Promise<{ text: string; rows: OcrRow[]; prepared: Prepared | null }> {
   const { createWorker } = await import('tesseract.js');
   const base = `${import.meta.env.BASE_URL}ocr`;
@@ -83,9 +85,44 @@ export async function recognizeRows(
       for (const l of await read(passes[pass])) if (!lines.some((m) => overlaps(m.bbox, l.bbox))) lines.push(l);
     lines.sort((a, b) => a.bbox.y0 - b.bbox.y0 || a.bbox.x0 - b.bbox.x0);
     const rows: OcrRow[] = lines.map((l, i) => ({ id: `r${i}`, text: l.text, bbox: map(l.bbox), confidence: l.confidence }));
+    await worker.terminate();
+    if (opts.handwriting !== false) await rereadHandwriting(image, rows, onProgress);
     return { text: rows.map((r) => r.text).join('\n'), rows, prepared };
   } finally {
-    await worker.terminate();
+    await worker.terminate().catch(() => {});
+  }
+}
+
+/**
+ * Read each row again with the handwriting reader (handwriting.ts), which is far better at handwritten capitals
+ * than Tesseract. Its reading replaces Tesseract's when it looks like writing. If the reader can't load (very old
+ * browser), Tesseract's readings stay.
+ */
+async function rereadHandwriting(photoBlob: Blob, rows: OcrRow[], onProgress?: (p: number, status: string) => void) {
+  if (!rows.length) return;
+  try {
+    const { loadHandwritingReader, cutRow, cleanRow, tidyReading } = await import('./handwriting');
+    onProgress?.(0, 'loading handwriting reader');
+    const read = await loadHandwritingReader((p) => onProgress?.(p, 'loading handwriting reader'));
+    const photo = await createImageBitmap(photoBlob);
+    try {
+      for (let i = 0; i < rows.length; i++) {
+        onProgress?.(i / rows.length, 'reading handwriting');
+        const cut = cutRow(photo, rows[i].bbox);
+        const clean = cleanRow(cut.rgba, cut.w, cut.h);
+        if (!clean) continue;
+        const text = tidyReading(await read(clean.rgb, clean.w, clean.h));
+        if (text && looksLikeWriting(text, 100) && text !== rows[i].text) {
+          rows[i].firstReading = rows[i].text;
+          rows[i].text = text;
+        }
+      }
+    } finally {
+      photo.close?.();
+    }
+    onProgress?.(1, 'reading handwriting');
+  } catch (e) {
+    console.warn('Handwriting reader unavailable; keeping the first reading', e);
   }
 }
 
