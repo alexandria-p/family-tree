@@ -36,6 +36,7 @@ import { ApplyTemplateDialog } from './TemplatesDialog';
 import { confirmAction } from './ConfirmDialog';
 import type { CustomSection, DocItem, FieldType, Gender, Person, SectionField } from '../types';
 import { AdvancedMenu } from './AdvancedMenu';
+import { DocPreview } from './DocPreview';
 import { FuzzyDateInput } from './FuzzyDateInput';
 import { Avatar, PanelPersonContext, PField } from './Presence';
 
@@ -196,7 +197,7 @@ export function DetailPanel({ personId, onClose }: { personId: string; onClose: 
 function ProfilePicture({ person }: { person: Person }) {
   const { updatePerson, tree } = useBoard();
   const docs = personDocs(tree, person);
-  const doc = docs.find((d) => d.id === person.profileDocId);
+  const doc = docs.find((d) => d.id === person.profileDocId && isImage(d.mime));
   const url = useFileUrl(doc?.fileId);
   const input = useRef<HTMLInputElement>(null);
   const images = docs.filter((d) => isImage(d.mime) && d.fileId);
@@ -576,7 +577,9 @@ function docSectionChoices(person: Person): string[] {
   return [...new Set(person.sections.map((s) => s.title.trim()).filter((t) => t && !BUILT_IN_SECTIONS.test(t)))];
 }
 
-type DocDraft = Pick<DocItem, 'name' | 'date' | 'icon' | 'note'> & { sections: string[] };
+type NewFile = Pick<DocItem, 'fileId' | 'fileName' | 'mime'>;
+/** A document being edited. `newFile`: a replacement file, already uploaded, used only on Done. */
+type DocDraft = Pick<DocItem, 'name' | 'date' | 'icon' | 'note'> & { sections: string[]; newFile?: NewFile };
 const draftOf = (d: DocItem): DocDraft => ({ name: d.name, sections: docSections(d), date: d.date, icon: d.icon, note: d.note ?? '' });
 
 /**
@@ -599,7 +602,6 @@ function DocRow({
   onNewDone?: (d: DocItem) => void;
   onNewCancel?: () => void;
 }) {
-  const url = useFileUrl(doc.fileId);
   const { tree, updatePerson, updateBoard, openPerson } = useBoard();
   // A linked document lives on another card: what it is (name, date, description, icon, file) is changed there,
   // so every card using it sees the change. Which of this card's sections it's in belongs to this card.
@@ -612,7 +614,9 @@ function DocRow({
     });
   const alsoOn = doc.link ? [] : docLinkedFrom(tree, person.id, doc.id);
   const fileInput = useRef<HTMLInputElement>(null);
+  const replaceInput = useRef<HTMLInputElement>(null);
   const [adding, setAdding] = useState(false);
+  const [previewing, setPreviewing] = useState(false);
   // a record made without a file: attach the photo or scan once you have it, keeping its name, date and group
   const addFile = async (f: File | undefined) => {
     if (!f) return;
@@ -629,16 +633,48 @@ function DocRow({
   const uses = attachmentUses(person, doc.id).filter((u) => u !== 'Profile picture');
   const fieldUses = attachmentFieldUses(person, doc.id);
   const set = (patch: Partial<DocDraft>) => setDraft((d) => ({ ...d!, ...patch }));
+  // while editing, a replacement file shows in place of the current one
+  const shown: ShownDoc = draft?.newFile ? { ...doc, ...draft.newFile } : doc;
+  const shownUrl = useFileUrl(shown.fileId);
+  /** Choose a replacement file: uploaded now, but only used (and the old file deleted) on Done. */
+  const chooseReplacement = async (f: File | undefined) => {
+    if (!f || !draft) return;
+    setAdding(true);
+    try {
+      const { fileId, fileName, mime } = await storeUpload(f);
+      if (draft.newFile?.fileId) storage.deleteFile(draft.newFile.fileId); // a replacement chosen before
+      set({ newFile: { fileId, fileName, mime } });
+    } finally {
+      setAdding(false);
+      if (replaceInput.current) replaceInput.current.value = '';
+    }
+  };
+  const undoReplacement = () => {
+    if (draft?.newFile?.fileId) storage.deleteFile(draft.newFile.fileId);
+    set({ newFile: undefined });
+  };
 
-  const done = () => {
+  const done = async () => {
     if (!draft) return;
-    const { sections, note, ...rest } = draft;
+    const { sections, note, newFile, ...rest } = draft;
+    const oldFileId = doc.fileId;
+    if (newFile && oldFileId && !isNew) {
+      const elsewhere = alsoOn.length ? ` It changes on ${alsoOn.map((a) => `${a.name}'s card`).join(', ')} too.` : doc.from ? ` It changes on ${doc.from.name}'s card too.` : '';
+      const ok = await confirmAction({
+        title: `Replace the file of "${title}"?`,
+        message: `"${doc.fileName || 'The current file'}" will be replaced by "${newFile.fileName}". Its name, date, sections and description stay as they are.${elsewhere} The old file will be deleted.`,
+        confirmLabel: 'Replace file',
+      });
+      if (!ok) return;
+    }
     const describe = (d: DocItem) => {
       Object.assign(d, rest);
       if (note?.trim()) d.note = note.trim();
       else delete d.note;
+      if (newFile) Object.assign(d, newFile);
     };
     if (isNew) {
+      if (newFile && oldFileId) storage.deleteFile(oldFileId); // the first upload was never saved
       const d = { ...doc };
       describe(d);
       setDocSections(d, sections);
@@ -653,10 +689,12 @@ function DocRow({
         if (!doc.link || doc.broken) describe(d);
         setDocSections(d, sections);
       });
+      if (newFile && oldFileId) storage.deleteFile(oldFileId);
     }
     setDraft(null);
   };
   const cancel = () => {
+    if (draft?.newFile?.fileId) storage.deleteFile(draft.newFile.fileId);
     if (isNew) onNewCancel?.();
     setDraft(null);
   };
@@ -693,14 +731,22 @@ function DocRow({
 
   return (
     <div className={'doc' + (draft ? ' editing' : '')} data-doc={doc.id}>
-      <a className="doc-thumb" href={url} target="_blank" rel="noreferrer" title="Open">
-        {isImage(doc.mime) && url ? <img src={url} alt="" /> : <span>{docIcon(draft ? { ...doc, icon: draft.icon } : doc)}</span>}
-        {!doc.fileId && (
+      <button
+        type="button"
+        className="doc-thumb"
+        disabled={!shown.fileId}
+        onClick={() => setPreviewing(true)}
+        title={shown.fileId ? 'Preview' : 'No file uploaded yet'}
+        aria-label={shown.fileId ? `Preview ${title}` : 'No file uploaded yet'}
+      >
+        {isImage(shown.mime) && shownUrl ? <img src={shownUrl} alt="" /> : <span>{docIcon(draft ? { ...shown, icon: draft.icon } : shown)}</span>}
+        {!shown.fileId && (
           <span className="doc-missing" aria-hidden="true">
             !
           </span>
         )}
-      </a>
+      </button>
+      {previewing && shown.fileId && <DocPreview doc={shown} onClose={() => setPreviewing(false)} />}
       {draft ? (
         <div className="doc-fields">
           <p className="unfinished-msg" role="alert">
@@ -709,6 +755,32 @@ function DocRow({
           <PField k={`doc:${doc.id}:name`}>
             <input placeholder="Name, e.g. Death certificate" value={draft.name} autoFocus onChange={(e) => set({ name: e.target.value })} />
           </PField>
+          {!doc.broken && (
+            <div className="doc-file-row small">
+              {draft.newFile ? (
+                <>
+                  <span>
+                    New file: <strong>{draft.newFile.fileName}</strong>
+                    {doc.fileId ? ` (replaces ${doc.fileName || 'the current file'} when you click Done)` : ''}
+                  </span>
+                  <button type="button" className="link" onClick={undoReplacement}>
+                    Keep the {doc.fileId ? 'current' : 'record without a'} file
+                  </button>
+                </>
+              ) : (
+                <span className="muted">{doc.fileId ? `File: ${doc.fileName || 'attached'}` : 'No file uploaded yet'}</span>
+              )}
+              <button type="button" className="link" disabled={adding} onClick={() => replaceInput.current?.click()}>
+                {adding ? 'Uploading…' : doc.fileId || draft.newFile ? '⇄ Replace file…' : '📎 Add file…'}
+              </button>
+              {shown.fileId && (
+                <button type="button" className="link" onClick={() => setPreviewing(true)}>
+                  👁 Preview
+                </button>
+              )}
+              <input ref={replaceInput} type="file" accept={ATTACH_ACCEPT} hidden onChange={(e) => chooseReplacement(e.target.files?.[0])} />
+            </div>
+          )}
           <PField k={`doc:${doc.id}:section`} label="Sections (optional)">
             {/* this card's own sections; the document is listed under each one in Documents */}
             <div className="doc-sections">
@@ -829,6 +901,11 @@ function DocRow({
             </div>
           )}
           <div className="doc-actions">
+            {doc.fileId && (
+              <button className="link" onClick={() => setPreviewing(true)}>
+                👁 Preview
+              </button>
+            )}
             <button className="link" onClick={() => setDraft(draftOf(doc))}>
               ✎ Edit
             </button>
@@ -1211,6 +1288,7 @@ function AttachmentPicker({
   const { tree } = useBoard();
   const input = useRef<HTMLInputElement>(null);
   const [linking, setLinking] = useState(false);
+  const [previewing, setPreviewing] = useState(false);
   const photo = f.type === 'photo';
   const docs = personDocs(tree, person);
   const doc = docs.find((d) => d.id === f.docId);
@@ -1235,14 +1313,21 @@ function AttachmentPicker({
     <div className="attach-picker">
       {doc && (
         <div className="attach-current">
-          <a className="doc-thumb" href={url} target="_blank" rel="noreferrer" title="Open">
+          <button
+            type="button"
+            className="doc-thumb"
+            disabled={!doc.fileId}
+            onClick={() => setPreviewing(true)}
+            title={doc.fileId ? 'Preview' : 'No file uploaded yet'}
+          >
             {isImage(doc.mime) && url ? <img src={url} alt="" /> : <span>{docIcon(doc)}</span>}
             {!doc.fileId && (
               <span className="doc-missing" title="No file uploaded yet — placeholder record only">
                 !
               </span>
             )}
-          </a>
+          </button>
+          {previewing && doc.fileId && <DocPreview doc={doc} onClose={() => setPreviewing(false)} />}
           <span className="attach-name">
             {doc.name || doc.fileName || 'Attachment'}
             {!doc.fileId && <span className="doc-missing-line small"> · No file uploaded yet</span>}
