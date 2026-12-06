@@ -83,7 +83,6 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
   },
   {
     id: 'details',
-    advanced: true,
     title: 'Fill in someone\'s details',
     image: 'details.jpg',
     body: [
@@ -184,7 +183,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
       'Your changes are saved to the shared family tree automatically every 15 seconds (and when you close the tab), and the toolbar shows when it last saved. Click the status to save now. If saving fails it says "Save failed — retrying" and keeps trying.',
       'Under "Advanced" at the top: "Export" downloads the whole tree, including files, as one file. "Import" replaces the shared tree for everyone with an exported file (it asks first). "Templates & backups" lists the backups saved in your browser before template changes, imports and restores.',
       'The whole tree, with every photo and document, is also backed up every night, and before every update of the site.',
-      'Photos and documents share 1 GB of storage. When it\'s 80% full, "⚠ Storage …% full" appears in the toolbar (click it for what to do); when it\'s full, uploads are refused with a message until space is freed.',
+      'Photos and documents share 1 GB of storage. When it\'s 80% full, "⚠ File storage …% full" appears in the toolbar (click it for what to do); when it\'s full, uploads are refused with a message until space is freed.',
     ],
   },
 ];

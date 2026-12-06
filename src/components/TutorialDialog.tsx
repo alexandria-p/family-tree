@@ -109,9 +109,9 @@ export function TutorialDialog({ onClose }: { onClose: () => void }) {
               🎉
             </div>
             <h2>That's the basics</h2>
-            <p>You can now add cards, connect people, arrange the tree, add your own sections and fields, and set your preferences.</p>
+            <p>You can now add cards, connect people, arrange the tree, add your own sections and fields, set your preferences, and fill in and read a card.</p>
             <p>
-              <strong>View the advanced tutorial?</strong> It covers the rest: reading a card, cards from photos, immediate family, jobs, section
+              <strong>View the advanced tutorial?</strong> It covers the rest: cards from photos, immediate family, jobs, section
               templates, documents and pictures, working together, signing in, and saving and backups.
             </p>
             <p className="muted small">You can open the tutorial again at any time with "❔ View tutorial" at the top.</p>

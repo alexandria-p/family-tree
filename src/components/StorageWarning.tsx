@@ -33,7 +33,7 @@ export function StorageWarning() {
         )
       }
     >
-      <span aria-hidden="true">{full ? '⛔' : '⚠'}</span> <span>{full ? "Storage full" : `Storage ${pct}% full`}</span>
+      <span aria-hidden="true">{full ? '⛔' : '⚠'}</span> <span>{full ? "File storage is full" : `File storage ${pct}% full`}</span>
     </button>
   );
 }

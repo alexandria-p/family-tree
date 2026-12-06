@@ -287,7 +287,8 @@ button, .chip, summary, a { touch-action: manipulation; } /* no double-tap zoom 
   .panel { position: fixed; inset: 0; width: 100vw; max-width: none; border: none; z-index: 50; }
   .board.has-panel .react-flow { visibility: hidden; } /* nothing to tap behind the page */
   .panel-head { padding: 12px 16px; position: sticky; top: 0; background: white; z-index: 2; }
-  .panel-head, .panel-scroll, .view-tabs { width: 100%; max-width: 820px; margin: 0 auto; }
+  .panel-head, .panel-scroll { width: 100%; max-width: 820px; margin: 0 auto; }
+  .view-tabs { width: calc(100% - 40px); max-width: 780px; margin: 10px auto 4px; box-sizing: border-box; }
   .panel-title h2 { font-size: 24px; }
   .close-btn { order: -1; font-size: 16px; min-height: 44px; padding: 0 12px 0 0; color: var(--accent); }
   .close-x { display: none; }
@@ -558,10 +559,10 @@ button.doc-thumb:disabled { cursor: default; opacity: 1; }
 .preview-other { padding: 30px; }
 a.button-link { display: inline-flex; align-items: center; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; text-decoration: none; color: inherit; background: #fff; }
 /* Edit / Read switch at the top of an open card */
-.view-tabs { display: flex; background: var(--accent); }
-.view-tabs button { flex: 1; border: 0; border-radius: 0; background: none; min-height: 40px; padding: 8px 12px; font-size: 14px; color: rgba(255,255,255,0.78); border-bottom: 3px solid transparent; }
-.view-tabs button:hover { color: #fff; background: rgba(255,255,255,0.08); }
-.view-tabs button.on { color: #fff; background: rgba(0,0,0,0.22); border-bottom-color: #fff; font-weight: 600; }
+.view-tabs { display: flex; gap: 4px; margin: 10px 16px 4px; padding: 4px; background: #efe6d8; border-radius: 10px; }
+.view-tabs button { flex: 1; border: 0; border-radius: 7px; background: transparent; min-height: 34px; padding: 6px 12px; font-size: 14px; font-weight: 500; color: var(--accent); }
+.view-tabs button:hover:not(.on) { background: rgba(255,255,255,0.6); }
+.view-tabs button.on { background: var(--accent); color: #fff; font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,0.18); }
 /* read view of a card */
 .read-view { display: grid; gap: 4px; }
 .read-section { padding: 10px 0; border-bottom: 1px solid var(--line); }
