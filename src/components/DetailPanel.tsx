@@ -24,7 +24,7 @@ import { storage, useFileUrl } from '../storage';
 import { fieldInUse, findTemplate, proposedFromSection, saveAsTemplate, sectionFromTemplate, templatesOf, updateTemplateFromSection } from '../templates';
 import { ApplyTemplateDialog } from './TemplatesDialog';
 import { confirmAction } from './ConfirmDialog';
-import type { CustomSection, DocItem, FieldType, Gender, Person, SectionField, Tree } from '../types';
+import type { CustomSection, DocItem, FieldType, Gender, Person, SectionField } from '../types';
 import { AdvancedMenu } from './AdvancedMenu';
 import { FuzzyDateInput } from './FuzzyDateInput';
 import { Avatar, PanelPersonContext, PField } from './Presence';
@@ -433,7 +433,7 @@ function AttachmentsSection({ person, up }: { person: Person; up: Up }) {
       )}
       {ordered.map(([section, docs]) => (
         <div key={section || '__none'} className="doc-group">
-          <h4>{section || 'Not grouped'}</h4>
+          <h4>{section || 'Not in a section'}</h4>
           {docs.map((d) => (
             <DocRow key={d.id} doc={d} person={person} up={up} />
           ))}
@@ -479,10 +479,17 @@ function AttachmentsSection({ person, up }: { person: Person; up: Up }) {
 }
 
 /** Groups to suggest for a document: ones already used for documents anywhere on the board, and this card's sections. */
-function docGroupSuggestions(t: Tree, person: Person): string[] {
-  const groups = Object.values(t.people).flatMap((p) => p.documents.map((d) => d.section));
-  const own = person.sections.map((s) => s.title);
-  return [...new Set([...groups, ...own].map((g) => g.trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+/** Built-in parts of a card: never offered as a section to put a document in. */
+const BUILT_IN_SECTIONS = /^(details|marriages? & relationships|relationships|immediate family|documents|attachments|jobs)$/i;
+
+/**
+ * Sections a document can be put in: this card's own (custom) sections. A document already in a section
+ * that has since been renamed or removed keeps it as a choice, so editing it doesn't move it silently.
+ */
+function docSectionChoices(person: Person, current: string): string[] {
+  const own = person.sections.map((s) => s.title.trim()).filter((t) => t && !BUILT_IN_SECTIONS.test(t));
+  const all = current.trim() && !own.includes(current.trim()) ? [...own, current.trim()] : own;
+  return [...new Set(all)];
 }
 
 type DocDraft = Pick<DocItem, 'name' | 'section' | 'date' | 'icon'>;
@@ -508,7 +515,6 @@ function DocRow({
   onNewCancel?: () => void;
 }) {
   const url = useFileUrl(doc.fileId);
-  const { tree } = useBoard();
   const fileInput = useRef<HTMLInputElement>(null);
   const [adding, setAdding] = useState(false);
   // a record made without a file: attach the photo or scan once you have it, keeping its name, date and group
@@ -565,6 +571,11 @@ function DocRow({
     <div className={'doc' + (draft ? ' editing' : '')} data-doc={doc.id}>
       <a className="doc-thumb" href={url} target="_blank" rel="noreferrer" title="Open">
         {isImage(doc.mime) && url ? <img src={url} alt="" /> : <span>{docIcon(draft ? { ...doc, icon: draft.icon } : doc)}</span>}
+        {!doc.fileId && (
+          <span className="doc-missing" aria-hidden="true">
+            !
+          </span>
+        )}
       </a>
       {draft ? (
         <div className="doc-fields">
@@ -574,20 +585,16 @@ function DocRow({
           <PField k={`doc:${doc.id}:name`}>
             <input placeholder="Name, e.g. Death certificate" value={draft.name} autoFocus onChange={(e) => set({ name: e.target.value })} />
           </PField>
-          <PField k={`doc:${doc.id}:section`}>
-            <input
-              list={`doc-groups-${person.id}`}
-              placeholder="Group (optional), e.g. Certificates"
-              title="A heading to sort this card's documents under. Choose one already used, or type a new one."
-              value={draft.section}
-              onChange={(e) => set({ section: e.target.value })}
-            />
-            {/* suggestions: document groups already used on the board, plus this card's own section titles */}
-            <datalist id={`doc-groups-${person.id}`}>
-              {docGroupSuggestions(tree, person).map((g) => (
-                <option key={g} value={g} />
+          <PField k={`doc:${doc.id}:section`} label="Add to section (optional)">
+            {/* only this card's own sections: the document is listed under that heading in Documents */}
+            <select value={draft.section} onChange={(e) => set({ section: e.target.value })}>
+              <option value="">— None —</option>
+              {docSectionChoices(person, draft.section).map((g) => (
+                <option key={g} value={g}>
+                  {g}
+                </option>
               ))}
-            </datalist>
+            </select>
           </PField>
           <PField k={`doc:${doc.id}:date`}>
             <FuzzyDateInput value={draft.date} onChange={(date) => set({ date })} />
@@ -627,10 +634,16 @@ function DocRow({
         <div className="doc-fields doc-read">
           <div className="doc-name">{doc.name || doc.fileName || <span className="muted">Untitled document</span>}</div>
           <div className="muted small">
-            {[formatDate(doc.date), doc.fileName && doc.fileName !== doc.name ? doc.fileName : '', doc.fileId ? '' : 'No file — record only']
-              .filter(Boolean)
-              .join(' · ')}
+            {[formatDate(doc.date), doc.fileName && doc.fileName !== doc.name ? doc.fileName : ''].filter(Boolean).join(' · ')}
           </div>
+          {!doc.fileId && (
+            <div className="small doc-missing-line">
+              <span className="doc-missing" aria-hidden="true">
+                !
+              </span>{' '}
+              No file uploaded yet — placeholder record only
+            </div>
+          )}
           {uses.length > 0 && <div className="muted small">Used in: {uses.join(' · ')}</div>}
           <div className="doc-actions">
             <button className="link" onClick={() => setDraft({ name: doc.name, section: doc.section, date: doc.date, icon: doc.icon })}>
@@ -1029,8 +1042,16 @@ function AttachmentPicker({
         <div className="attach-current">
           <a className="doc-thumb" href={url} target="_blank" rel="noreferrer" title="Open">
             {isImage(doc.mime) && url ? <img src={url} alt="" /> : <span>{docIcon(doc)}</span>}
+            {!doc.fileId && (
+              <span className="doc-missing" title="No file uploaded yet — placeholder record only">
+                !
+              </span>
+            )}
           </a>
-          <span className="attach-name">{doc.name || doc.fileName || 'Attachment'}</span>
+          <span className="attach-name">
+            {doc.name || doc.fileName || 'Attachment'}
+            {!doc.fileId && <span className="doc-missing-line small"> · No file uploaded yet</span>}
+          </span>
         </div>
       )}
       <div className="attach-controls">
