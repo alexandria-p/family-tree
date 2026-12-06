@@ -1,4 +1,4 @@
-import { createStore, del, get, set } from 'idb-keyval';
+import { createStore, del, entries, get, set } from 'idb-keyval';
 import { useEffect, useState } from 'react';
 import type { Tree } from './types';
 
@@ -14,6 +14,8 @@ export interface StorageAdapter {
   putFile(id: string, blob: Blob): Promise<void>;
   getFile(id: string): Promise<Blob | undefined>;
   deleteFile(id: string): Promise<void>;
+  /** Bytes used by stored files (all of them, against the plan's quota), or null if unknown. */
+  usage?(): Promise<number | null>;
 }
 
 const store = createStore('family-tree', 'kv');
@@ -34,9 +36,18 @@ export const localStorageAdapter: StorageAdapter = {
   async deleteFile(id) {
     await del(`file:${id}`, store);
   },
+  async usage() {
+    let n = 0;
+    for (const [k, v] of await entries(store)) if (String(k).startsWith('file:') && v instanceof Blob) n += v.size;
+    return n;
+  },
 };
 
 let active: StorageAdapter = localStorageAdapter;
+
+/** Called after a file is deleted (e.g. to update how much storage is used). */
+const filesChanged = new Set<() => void>();
+export const onFilesChanged = (l: () => void) => void filesChanged.add(l);
 
 /** The current backend. Files are read and written through this (local demo: IndexedDB; live site: Supabase bucket). */
 export const storage: StorageAdapter = {
@@ -44,8 +55,10 @@ export const storage: StorageAdapter = {
   saveTree: (t) => active.saveTree(t),
   putFile: (id, b) => active.putFile(id, b),
   getFile: (id) => active.getFile(id),
+  usage: () => active.usage?.() ?? Promise.resolve(null),
   async deleteFile(id) {
     await active.deleteFile(id);
+    filesChanged.forEach((l) => l());
     const url = urlCache.get(id);
     if (url) URL.revokeObjectURL(url);
     urlCache.delete(id);
@@ -53,11 +66,17 @@ export const storage: StorageAdapter = {
 };
 
 /** Store files in the shared tree's bucket. The tree itself is never saved to the browser in this mode. */
-export function setCloudFiles(files: Pick<StorageAdapter, 'putFile' | 'getFile' | 'deleteFile'>) {
+export function setCloudFiles(files: Pick<StorageAdapter, 'putFile' | 'getFile' | 'deleteFile' | 'usage'>) {
   const refuse = async () => {
     throw new Error('The shared tree is saved to the database, not this browser.');
   };
   active = { loadTree: refuse, saveTree: refuse, ...files };
+}
+
+/** Delete every stored file of a document (the original and its display copy). */
+export async function deleteDocFiles(d: { fileId?: string; thumbId?: string } | undefined | null) {
+  if (!d) return;
+  await Promise.all([d.fileId, d.thumbId].filter((x): x is string => !!x).map((id) => storage.deleteFile(id)));
 }
 
 // ---------- object URL cache for displaying stored files ----------
@@ -120,9 +139,11 @@ export async function exportTree(tree: Tree, from: Pick<StorageAdapter, 'getFile
   const files: Record<string, string> = {};
   for (const p of Object.values(tree.people)) {
     for (const d of p.documents) {
-      if (!d.fileId) continue;
-      const blob = await from.getFile(d.fileId);
-      if (blob) files[d.fileId] = await blobToDataUrl(blob);
+      for (const id of [d.fileId, d.thumbId]) {
+        if (!id || files[id]) continue;
+        const blob = await from.getFile(id);
+        if (blob) files[id] = await blobToDataUrl(blob);
+      }
     }
   }
   const data: ExportFile = { format: 'family-tree-export', exportedAt: new Date().toISOString(), tree, files };

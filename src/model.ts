@@ -289,6 +289,12 @@ export function resolveDoc(t: Tree, d: DocItem): ShownDoc {
   };
 }
 
+/** The file to show in the app: the smaller display copy if there is one. */
+export const viewFileId = (d: { fileId?: string; thumbId?: string }) => d.thumbId ?? d.fileId;
+
+/** Every stored file of a document (original and display copy): all of them go when it's deleted. */
+export const docFileIds = (d: { fileId?: string; thumbId?: string }): string[] => [d.fileId, d.thumbId].filter((x): x is string => !!x);
+
 /** Every document on a card, links filled in. */
 export const personDocs = (t: Tree, p: Person): ShownDoc[] => p.documents.map((d) => resolveDoc(t, d));
 
@@ -356,7 +362,7 @@ export function adoptLinkedDocs(t: Tree, goneId: string): { changed: Record<stri
       const d = get(r.personId).documents.find((x) => x.id === r.linkId);
       if (d) d.link = { personId: h.id, docId: entry.id };
     }
-    if (orig.fileId) keepFiles.add(orig.fileId);
+    for (const f of docFileIds(orig)) keepFiles.add(f);
   }
   return { changed, keepFiles };
 }

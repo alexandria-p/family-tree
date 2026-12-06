@@ -35,7 +35,13 @@ export interface DocItem {
    * linking, for when the original has gone.
    */
   link?: { personId: string; docId: string };
+  /** The file as uploaded (photos: full size, hidden location details removed). Used for preview and download. */
   fileId?: string;
+  /**
+   * Photos only: a smaller copy shown in the app (card picture, thumbnails). Missing when the original is
+   * already small, or for documents uploaded before copies were kept: then the original is shown.
+   */
+  thumbId?: string;
   fileName?: string;
   mime?: string;
   /** Emoji shown for this document when it has no image preview (chosen by the user). */

@@ -26,8 +26,8 @@ export const LIMIT = {
 /** Show the count once this share of the limit is used. */
 export const WARN_AT = 0.8;
 
-/** The storage bucket rejects anything bigger (migration 0001; Supabase's free plan allows at most 50 MB). */
-export const MAX_FILE_MB = 20;
+/** The storage bucket rejects anything bigger (migration 0004; the most Supabase's free plan allows per file). */
+export const MAX_FILE_MB = 50;
 export const MAX_FILE_BYTES = MAX_FILE_MB * 1024 * 1024;
 
 /** Live updates to collaborators are capped at 256 KB per message; warn well before a card gets there. */
@@ -41,3 +41,11 @@ export const fileTooBig = (f: Blob) => f.size > MAX_FILE_BYTES;
 
 export const sizeLabel = (bytes: number) =>
   bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+
+/**
+ * File storage allowed by the Supabase plan (Free: 1 GB). Set VITE_STORAGE_QUOTA_MB when building if the
+ * plan changes (e.g. Pro: 102400).
+ */
+export const STORAGE_QUOTA_BYTES = (Number(import.meta.env.VITE_STORAGE_QUOTA_MB) || 1024) * 1024 * 1024;
+/** Show "storage nearly full" from this share of the quota. */
+export const STORAGE_WARN_AT = 0.8;

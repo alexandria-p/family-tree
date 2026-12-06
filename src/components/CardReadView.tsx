@@ -13,6 +13,7 @@ import {
   personDocs,
   unionsOf,
   unionTitle,
+  viewFileId,
   type ShownDoc,
 } from '../model';
 import { useFileUrl } from '../storage';
@@ -182,7 +183,7 @@ function FieldValue({ field: f, docs, onPreview }: { field: SectionField; docs: 
 }
 
 function ReadDoc({ doc, onPreview, compact = false }: { doc: ShownDoc; onPreview: (d: ShownDoc) => void; compact?: boolean }) {
-  const url = useFileUrl(doc.fileId);
+  const url = useFileUrl(viewFileId(doc));
   return (
     <div className={'read-doc' + (compact ? ' compact' : '')}>
       <button

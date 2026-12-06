@@ -167,14 +167,34 @@ const BUCKET_TYPES = new Set([
   'application/octet-stream',
 ]);
 
+/** Why an upload failed, as far as the storage service says. */
+export type UploadErrorKind = 'too-big' | 'full' | 'other';
+
+export class UploadError extends Error {
+  constructor(
+    public kind: UploadErrorKind,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+function uploadErrorKind(e: { message?: string; statusCode?: string | number; status?: number }): UploadErrorKind {
+  const msg = (e.message ?? '').toLowerCase();
+  const code = String(e.statusCode ?? e.status ?? '');
+  if (code === '413' || msg.includes('maximum allowed size') || msg.includes('too large')) return 'too-big';
+  if (code === '402' || /quota|storage (limit|full|size)|exceed.*(storage|space)|insufficient/.test(msg)) return 'full';
+  return 'other';
+}
+
 /** Photos and documents in the private bucket. The tree JSON only stores file ids. */
-export function cloudFiles(treeId: string): Pick<StorageAdapter, 'putFile' | 'getFile' | 'deleteFile'> {
+export function cloudFiles(treeId: string): Pick<StorageAdapter, 'putFile' | 'getFile' | 'deleteFile' | 'usage'> {
   const path = (id: string) => `${treeId}/${id}`;
   return {
     async putFile(id, blob) {
       const contentType = BUCKET_TYPES.has(blob.type) ? blob.type : 'application/octet-stream';
       const { error } = await sb().storage.from(BUCKET).upload(path(id), blob, { contentType, upsert: true });
-      if (error) throw new Error(`Uploading the file failed: ${error.message}`);
+      if (error) throw new UploadError(uploadErrorKind(error), `Uploading the file failed: ${error.message}`);
     },
     async getFile(id) {
       const { data, error } = await sb().storage.from(BUCKET).download(path(id));
@@ -187,6 +207,12 @@ export function cloudFiles(treeId: string): Pick<StorageAdapter, 'putFile' | 'ge
     async deleteFile(id) {
       const { error } = await sb().storage.from(BUCKET).remove([path(id)]);
       if (error) console.warn('file delete failed', error.message);
+    },
+    /** Whole bucket (that's what counts against the plan's storage quota); migration 0004. */
+    async usage() {
+      const { data, error } = await sb().rpc('storage_used');
+      if (error || data == null) return null;
+      return Number(data);
     },
   };
 }

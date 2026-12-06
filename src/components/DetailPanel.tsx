@@ -30,9 +30,12 @@ import {
   fieldTypeLabel,
   DOC_ICONS,
   docIcon,
+  viewFileId,
 } from '../model';
-import { sanitizeUpload } from '../images';
-import { storage, useFileUrl } from '../storage';
+import { makeDisplayCopy, stripMetadata } from '../images';
+import { addStorageUsage, wouldOverfill } from '../storageUsage';
+import { UploadError } from '../cloud';
+import { deleteDocFiles, storage, useFileUrl } from '../storage';
 import { fieldInUse, findTemplate, proposedFromSection, saveAsTemplate, sectionFromTemplate, templatesOf, updateTemplateFromSection } from '../templates';
 import { ApplyTemplateDialog } from './TemplatesDialog';
 import { confirmAction, tellUser } from './ConfirmDialog';
@@ -49,25 +52,60 @@ const SAFE_MIME = /^(image\/(jpeg|png|webp|gif|heic|heif|bmp)|application\/pdf|t
 /** An upload that was turned away, with the reason to show. */
 class UploadRefused extends Error {}
 
-async function storeUpload(file: File): Promise<DocItem> {
-  let blob: Blob = await sanitizeUpload(file); // big photos are shrunk here, so check the size after
-  if (fileTooBig(blob)) throw new UploadRefused(`It is ${sizeLabel(blob.size)}; files can be up to ${MAX_FILE_MB} MB.`);
-  if (!SAFE_MIME.test(blob.type)) blob = new Blob([blob], { type: 'application/octet-stream' });
-  const fileId = uid();
+const STORAGE_FULL =
+  'The family tree\'s file storage is full. Remove photos or files you no longer need, or ask the tree\'s owner to move to a bigger storage plan.';
+
+async function putOrRefuse(id: string, blob: Blob) {
   try {
-    await storage.putFile(fileId, blob);
+    await storage.putFile(id, blob);
   } catch (e) {
     console.error('upload failed', e);
-    throw new UploadRefused(navigator.onLine ? 'The upload failed. Please try again.' : "You're offline. Try again once you're connected.");
+    const kind = e instanceof UploadError ? e.kind : 'other';
+    throw new UploadRefused(
+      kind === 'full'
+        ? STORAGE_FULL
+        : kind === 'too-big'
+          ? `It's bigger than the ${MAX_FILE_MB} MB the storage accepts.`
+          : navigator.onLine
+            ? 'The upload failed. Please try again.'
+            : "You're offline. Try again once you're connected.",
+    );
   }
+}
+
+/**
+ * Store an upload. The original is kept as it was (photos: hidden location and camera details removed, the
+ * picture itself untouched) for preview and download; a photo also gets a smaller display copy for the app.
+ */
+async function storeUpload(file: File): Promise<DocItem> {
+  let original: Blob = await stripMetadata(file);
+  if (fileTooBig(original)) throw new UploadRefused(`It is ${sizeLabel(original.size)}; files can be up to ${MAX_FILE_MB} MB.`);
+  if (!SAFE_MIME.test(original.type)) original = new Blob([original], { type: 'application/octet-stream' });
+  const display = await makeDisplayCopy(original);
+  const bytes = original.size + (display?.size ?? 0);
+  if (wouldOverfill(bytes)) throw new UploadRefused(STORAGE_FULL);
+  const fileId = uid();
+  await putOrRefuse(fileId, original);
+  let thumbId: string | undefined;
+  if (display) {
+    thumbId = uid();
+    try {
+      await putOrRefuse(thumbId, display);
+    } catch (e) {
+      await storage.deleteFile(fileId); // don't leave half an upload behind
+      throw e;
+    }
+  }
+  addStorageUsage(bytes);
   return {
     id: uid(),
     name: file.name.replace(/\.[^.]+$/, ''),
     date: {},
     section: '',
     fileId,
+    ...(thumbId ? { thumbId } : {}),
     fileName: file.name,
-    mime: blob.type,
+    mime: original.type,
     addedAt: new Date().toISOString(),
   };
 }
@@ -255,7 +293,7 @@ function ProfilePicture({ person, readOnly = false }: { person: Person; readOnly
   const { updatePerson, tree } = useBoard();
   const docs = personDocs(tree, person);
   const doc = docs.find((d) => d.id === person.profileDocId && isImage(d.mime));
-  const url = useFileUrl(doc?.fileId);
+  const url = useFileUrl(doc ? viewFileId(doc) : undefined);
   const input = useRef<HTMLInputElement>(null);
   const images = docs.filter((d) => isImage(d.mime) && d.fileId);
 
@@ -544,7 +582,7 @@ function AttachmentsSection({ person, up }: { person: Person; up: Up }) {
                 dropPending(d.id);
               }}
               onNewCancel={() => {
-                if (d.fileId) storage.deleteFile(d.fileId);
+                void deleteDocFiles(d);
                 dropPending(d.id);
               }}
             />
@@ -567,7 +605,7 @@ function AttachmentsSection({ person, up }: { person: Person; up: Up }) {
           + From another person
         </button>
       </div>
-      <p className="muted small upload-limit">Files can be up to {MAX_FILE_MB} MB each. Large photos are made smaller automatically.</p>
+      <p className="muted small upload-limit">Files can be up to {MAX_FILE_MB} MB each. Photos are kept at full size; a smaller copy is shown on the card.</p>
     </details>
   );
 }
@@ -644,7 +682,7 @@ function docSectionChoices(person: Person): string[] {
   return [...new Set(person.sections.map((s) => s.title.trim()).filter((t) => t && !BUILT_IN_SECTIONS.test(t)))];
 }
 
-type NewFile = Pick<DocItem, 'fileId' | 'fileName' | 'mime'>;
+type NewFile = Pick<DocItem, 'fileId' | 'thumbId' | 'fileName' | 'mime'>;
 /** A document being edited. `newFile`: a replacement file, already uploaded, used only on Done. */
 type DocDraft = Pick<DocItem, 'name' | 'date' | 'icon' | 'note'> & { sections: string[]; newFile?: NewFile };
 const draftOf = (d: DocItem): DocDraft => ({ name: d.name, sections: docSections(d), date: d.date, icon: d.icon, note: d.note ?? '' });
@@ -691,8 +729,8 @@ function DocRow({
     try {
       const [d] = await uploadFiles([f]);
       if (!d) return;
-      const { fileId, fileName, mime } = d;
-      upOrig((d) => Object.assign(d, { fileId, fileName, mime, name: d.name || f.name.replace(/\.[^.]+$/, '') }));
+      const { fileId, thumbId, fileName, mime } = d;
+      upOrig((d) => Object.assign(d, { fileId, thumbId, fileName, mime, name: d.name || f.name.replace(/\.[^.]+$/, '') }));
     } finally {
       setAdding(false);
     }
@@ -704,7 +742,7 @@ function DocRow({
   const set = (patch: Partial<DocDraft>) => setDraft((d) => ({ ...d!, ...patch }));
   // while editing, a replacement file shows in place of the current one
   const shown: ShownDoc = draft?.newFile ? { ...doc, ...draft.newFile } : doc;
-  const shownUrl = useFileUrl(shown.fileId);
+  const shownUrl = useFileUrl(viewFileId(shown));
   /** Choose a replacement file: uploaded now, but only used (and the old file deleted) on Done. */
   const chooseReplacement = async (f: File | undefined) => {
     if (!f || !draft) return;
@@ -712,16 +750,16 @@ function DocRow({
     try {
       const [d] = await uploadFiles([f]);
       if (!d) return;
-      const { fileId, fileName, mime } = d;
-      if (draft.newFile?.fileId) storage.deleteFile(draft.newFile.fileId); // a replacement chosen before
-      set({ newFile: { fileId, fileName, mime } });
+      const { fileId, thumbId, fileName, mime } = d;
+      void deleteDocFiles(draft.newFile); // a replacement chosen before
+      set({ newFile: { fileId, thumbId, fileName, mime } });
     } finally {
       setAdding(false);
       if (replaceInput.current) replaceInput.current.value = '';
     }
   };
   const undoReplacement = () => {
-    if (draft?.newFile?.fileId) storage.deleteFile(draft.newFile.fileId);
+    void deleteDocFiles(draft?.newFile);
     set({ newFile: undefined });
   };
 
@@ -729,6 +767,7 @@ function DocRow({
     if (!draft) return;
     const { sections, note, newFile, ...rest } = draft;
     const oldFileId = doc.fileId;
+    const oldFiles = { fileId: doc.fileId, thumbId: doc.thumbId };
     if (newFile && oldFileId && !isNew) {
       const elsewhere = alsoOn.length ? ` It changes on ${alsoOn.map((a) => `${a.name}'s card`).join(', ')} too.` : doc.from ? ` It changes on ${doc.from.name}'s card too.` : '';
       const ok = await confirmAction({
@@ -745,7 +784,7 @@ function DocRow({
       if (newFile) Object.assign(d, newFile);
     };
     if (isNew) {
-      if (newFile && oldFileId) storage.deleteFile(oldFileId); // the first upload was never saved
+      if (newFile && oldFileId) void deleteDocFiles(oldFiles); // the first upload was never saved
       const d = { ...doc };
       describe(d);
       setDocSections(d, sections);
@@ -760,12 +799,12 @@ function DocRow({
         if (!doc.link || doc.broken) describe(d);
         setDocSections(d, sections);
       });
-      if (newFile && oldFileId) storage.deleteFile(oldFileId);
+      if (newFile && oldFileId) void deleteDocFiles(oldFiles);
     }
     setDraft(null);
   };
   const cancel = () => {
-    if (draft?.newFile?.fileId) storage.deleteFile(draft.newFile.fileId);
+    void deleteDocFiles(draft?.newFile);
     if (isNew) onNewCancel?.();
     setDraft(null);
   };
@@ -797,7 +836,7 @@ function DocRow({
         if (t.people[person.id]) dropDocs(t.people[person.id], new Set([doc.id]));
       });
     else up((x) => dropDocs(x, new Set([doc.id])));
-    if (doc.fileId) await storage.deleteFile(doc.fileId);
+    await deleteDocFiles(doc);
   };
 
   return (
@@ -1363,7 +1402,7 @@ function AttachmentPicker({
   const photo = f.type === 'photo';
   const docs = personDocs(tree, person);
   const doc = docs.find((d) => d.id === f.docId);
-  const url = useFileUrl(doc?.fileId);
+  const url = useFileUrl(doc ? viewFileId(doc) : undefined);
   const photos = docs.filter(isPhotoDoc);
   const files = docs.filter((d) => !isPhotoDoc(d));
   const options = photo ? photos : docs;

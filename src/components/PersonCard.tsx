@@ -1,7 +1,7 @@
 import { memo, type CSSProperties } from 'react';
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
 import { useBoard } from '../context';
-import { displayName, isImage, lifespan, resolveDoc } from '../model';
+import { displayName, isImage, lifespan, resolveDoc, viewFileId } from '../model';
 import { useFileUrl } from '../storage';
 import { Avatar } from './Presence';
 
@@ -15,7 +15,7 @@ function PersonCardImpl({ id, selected }: NodeProps<PersonNode>) {
   const own = p?.documents.find((d) => d.id === p.profileDocId);
   const shown = own && resolveDoc(tree, own); // may be a photo kept on another card
   const profileDoc = shown && isImage(shown.mime) ? shown : undefined;
-  const photo = useFileUrl(profileDoc?.fileId);
+  const photo = useFileUrl(profileDoc ? viewFileId(profileDoc) : undefined);
   if (!p) return null;
 
   const viewers = peers.filter((x) => x.openPersonId === id);

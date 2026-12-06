@@ -27,6 +27,7 @@ import {
   allJobTitles,
   allSectionTitles,
   displayName,
+  docFileIds,
   freeArea,
   newPerson,
   placeRelative,
@@ -47,6 +48,7 @@ import { RelationshipDialog } from './components/RelationshipDialog';
 import { PhotoImportDialog } from './components/PhotoImportDialog';
 import { ProfileDialog } from './components/ProfileDialog';
 import { TutorialDialog } from './components/TutorialDialog';
+import { StorageWarning } from './components/StorageWarning';
 import { TemplatesDialog } from './components/TemplatesDialog';
 import { ConfirmHost } from './components/ConfirmDialog';
 import { AdvancedMenu } from './components/AdvancedMenu';
@@ -396,7 +398,7 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
       share({ type: 'person-delete', id });
       for (const person of Object.values(changed)) share({ type: 'person', person });
       if (removedRels.length) share({ type: 'rels', upsert: [], remove: removedRels });
-      victim?.documents.forEach((d) => d.fileId && !keepFiles.has(d.fileId) && storage.deleteFile(d.fileId));
+      victim?.documents.forEach((d) => docFileIds(d).forEach((f) => !keepFiles.has(f) && storage.deleteFile(f)));
       setOpenPersonId(null);
       updatePresence({ openPersonId: null, field: null });
     },
@@ -783,6 +785,8 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
             </button>
             <span className="sep" />
             <SaveIndicator save={save} onSave={saveNow} readOnly={readOnly} />
+            {/* just below the toolbar, only once file storage is nearly full */}
+            <StorageWarning />
           </Panel>
 
           {cloud && <OfflineBanner link={link} />}

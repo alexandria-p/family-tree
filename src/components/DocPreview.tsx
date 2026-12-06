@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { formatDate, isImage, type ShownDoc } from '../model';
 import { useFileUrl } from '../storage';
@@ -17,7 +17,10 @@ const kindOf = (mime = '') =>
 
 /** A larger look at a document's file, without leaving the card. Esc, ✕ or clicking outside closes it. */
 export function DocPreview({ doc, onClose }: { doc: ShownDoc; onClose: () => void }) {
+  // the original (full size); if the browser can't show it (e.g. HEIC), the display copy
+  const [useCopy, setUseCopy] = useState(false);
   const url = useFileUrl(doc.fileId);
+  const copyUrl = useFileUrl(useCopy ? doc.thumbId : undefined);
   const kind = kindOf(doc.mime);
   const title = doc.name || doc.fileName || 'Document';
   useEffect(() => {
@@ -44,7 +47,7 @@ export function DocPreview({ doc, onClose }: { doc: ShownDoc; onClose: () => voi
           {!url ? (
             <p className="muted">Loading…</p>
           ) : kind === 'image' ? (
-            <img src={url} alt={title} />
+            <img src={useCopy && copyUrl ? copyUrl : url} alt={title} onError={() => doc.thumbId && setUseCopy(true)} />
           ) : kind === 'frame' ? (
             <iframe src={url} title={title} />
           ) : kind === 'audio' ? (

@@ -60,9 +60,11 @@ export function LocalCardsOffer() {
       // files first, so the cards never point at a file that isn't uploaded
       for (const p of people)
         for (const d of p.documents) {
-          if (!d.fileId) continue;
-          const blob = await localStorageAdapter.getFile(d.fileId);
-          if (blob) await storage.putFile(d.fileId, blob);
+          for (const id of [d.fileId, d.thumbId]) {
+            if (!id) continue;
+            const blob = await localStorageAdapter.getFile(id);
+            if (blob) await storage.putFile(id, blob);
+          }
         }
       // place them to the right of the cards already on the board
       const xs = Object.values(tree.people).map((p) => p.position.x);
