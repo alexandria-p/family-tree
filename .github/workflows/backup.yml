@@ -1,0 +1,46 @@
+name: Nightly backup
+
+# Backs up every tree + file from Supabase (gzipped JSON) to Dropbox (or a GitHub artifact until Dropbox is set up),
+# then writes a heartbeat row (keeps the free Supabase project from pausing). Setup: docs/SUPABASE_SETUP.md in alexandria-p/family-tree-private.
+on:
+  schedule:
+    - cron: '17 2 * * *' # 02:17 UTC every night
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install age (only if the optional encryption key is set)
+        if: vars.BACKUP_AGE_RECIPIENT != ''
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq age
+      - name: Back up
+        id: backup
+        run: node scripts/ops/backup.mjs
+        env:
+          SUPABASE_URL: ${{ vars.SUPABASE_URL || secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          BACKUP_AGE_RECIPIENT: ${{ vars.BACKUP_AGE_RECIPIENT }} # optional
+          DROPBOX_APP_KEY: ${{ secrets.DROPBOX_APP_KEY }}
+          DROPBOX_APP_SECRET: ${{ secrets.DROPBOX_APP_SECRET }}
+          DROPBOX_REFRESH_TOKEN: ${{ secrets.DROPBOX_REFRESH_TOKEN }}
+      - name: Keep backup as an artifact (until Dropbox is set up)
+        if: always() && steps.backup.outputs.destination == 'artifact'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.backup.outputs.file }}
+          path: backup-out/
+          retention-days: 14
+          if-no-files-found: error

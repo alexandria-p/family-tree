@@ -1,0 +1,105 @@
+import { useState } from 'react';
+import { PEER_COLORS, PEER_COLOR_NAMES, initials as deriveInitials, saveMe, type Me } from '../collab';
+import { Avatar } from './Presence';
+import { supabase } from '../supabase';
+import { signOut } from './AuthGate';
+
+/** "Your profile": name, initials and colour shown to collaborators. Saved in this browser. */
+export function ProfileDialog({ me, onSave, onClose }: { me: Me | null; onSave: (me: Me) => void; onClose?: () => void }) {
+  const [name, setName] = useState(me?.name ?? '');
+  const [ini, setIni] = useState(me?.initials ?? '');
+  const [color, setColor] = useState(me?.color ?? PEER_COLORS[Math.floor(Math.random() * PEER_COLORS.length)]);
+
+  const [error, setError] = useState('');
+  const submit = async () => {
+    if (!name.trim()) return;
+    const next = saveMe({ name, color, initials: ini }, me);
+    if (supabase) {
+      // Signed in: the profile is stored in Supabase so it follows you to other devices.
+      const { data } = await supabase.auth.getUser();
+      if (data.user) {
+        next.userId = data.user.id;
+        const { error } = await supabase
+          .from('profiles')
+          .upsert({ id: data.user.id, name: next.name, initials: next.initials ?? '', color: next.color });
+        if (error) return setError(`Couldn't save your profile: ${error.message}`);
+      }
+    }
+    onSave(next);
+  };
+
+  return (
+    <div className="modal-backdrop" onMouseDown={(e) => onClose && e.target === e.currentTarget && onClose()}>
+      <form
+        className="modal narrow"
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit();
+        }}
+      >
+        <h2>{me ? 'Your profile' : 'Welcome! Tell us who you are'}</h2>
+        <p className="muted small">
+          {me ? '' : 'Looks like this is your first time here. '}Choose your name, initials and colour. Other people working on
+          the tree see your cursor, the cards you have open and the fields you're editing in this colour. You can change these
+          later by clicking "You" at the top right. {supabase ? 'Saved to your account.' : 'Saved in this browser.'}
+        </p>
+        <div className="profile-preview">
+          <Avatar name={name || '?'} initials={ini} color={color} />
+          <span className="peer-cursor-label static" style={{ background: color }}>
+            {name || 'Your name'}
+          </span>
+        </div>
+        <div className="field">
+          <label>Your name</label>
+          <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Alex Smith" />
+        </div>
+        <div className="field">
+          <label>Initials (optional, up to 3 letters)</label>
+          <input
+            value={ini}
+            maxLength={3}
+            onChange={(e) => setIni(e.target.value.toUpperCase())}
+            placeholder={deriveInitials(name || '?')}
+            className="initials-input"
+          />
+        </div>
+        <div className="field">
+          <label>Colour{PEER_COLOR_NAMES[color] ? `: ${PEER_COLOR_NAMES[color]}` : ': Custom'}</label>
+          <div className="swatches">
+            {PEER_COLORS.map((c) => (
+              <button
+                type="button"
+                key={c}
+                className={'swatch' + (c === color ? ' on' : '')}
+                style={{ background: c }}
+                onClick={() => setColor(c)}
+                aria-label={PEER_COLOR_NAMES[c]}
+                title={PEER_COLOR_NAMES[c]}
+              />
+            ))}
+            <label className="swatch custom" title="Custom colour" style={{ background: PEER_COLORS.includes(color) ? undefined : color }}>
+              <input type="color" value={color} onChange={(e) => setColor(e.target.value)} />+
+            </label>
+          </div>
+        </div>
+        {error && <p className="auth-error">{error}</p>}
+        <div className="modal-actions">
+          {supabase && me && (
+            <button type="button" className="link danger" onClick={() => signOut()}>
+              Sign out
+            </button>
+          )}
+          <span className="spacer" />
+          {onClose && (
+            <button type="button" onClick={onClose}>
+              Cancel
+            </button>
+          )}
+          <button className="primary" type="submit" disabled={!name.trim()}>
+            {me ? 'Save' : 'Start'}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}

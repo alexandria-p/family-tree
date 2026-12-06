@@ -1,0 +1,932 @@
+import { useEffect, useRef, useState, type FocusEvent } from 'react';
+import { useBoard } from '../context';
+import {
+  dateKey,
+  displayName,
+  formatDate,
+  immediateFamily,
+  isImage,
+  lifespan,
+  parentLinks,
+  unionTitle,
+  unionsOf,
+  otherSide,
+  uid,
+  endReasonLabel,
+  attachmentUses,
+  fieldTypeLabel,
+  DOC_ICONS,
+  docIcon,
+} from '../model';
+import { sanitizeUpload } from '../images';
+import { storage, useFileUrl } from '../storage';
+import { fieldInUse, findTemplate, proposedFromSection, saveAsTemplate, sectionFromTemplate, templatesOf, updateTemplateFromSection } from '../templates';
+import { ApplyTemplateDialog } from './TemplatesDialog';
+import { confirmAction } from './ConfirmDialog';
+import type { CustomSection, DocItem, FieldType, Gender, Person, SectionField } from '../types';
+import { FuzzyDateInput } from './FuzzyDateInput';
+import { Avatar, PanelPersonContext, PField } from './Presence';
+
+/** File types that may be shown/opened directly. Anything else (HTML, SVG, scripts…) is stored as a plain download. */
+const SAFE_MIME = /^(image\/(jpeg|png|webp|gif|heic|heif|bmp)|application\/pdf|text\/plain|audio\/[\w.+-]+|video\/(mp4|webm|quicktime))$/;
+
+async function storeUpload(file: File): Promise<DocItem> {
+  let blob: Blob = await sanitizeUpload(file);
+  if (!SAFE_MIME.test(blob.type)) blob = new Blob([blob], { type: 'application/octet-stream' });
+  const fileId = uid();
+  await storage.putFile(fileId, blob);
+  return {
+    id: uid(),
+    name: file.name.replace(/\.[^.]+$/, ''),
+    date: {},
+    section: '',
+    fileId,
+    fileName: file.name,
+    mime: blob.type,
+    addedAt: new Date().toISOString(),
+  };
+}
+
+/**
+ * Called before the card closes (or another card opens). If a document is still being edited, keep the
+ * card open: open its section, scroll to it and outline it in red with a message. Returns true if OK to leave.
+ */
+function stopIfUnfinished(): boolean {
+  const el = document.querySelector<HTMLElement>('.panel .doc.editing');
+  if (!el) return true;
+  const det = el.closest('details');
+  if (det) det.open = true;
+  el.classList.remove('must-finish');
+  void el.offsetWidth; // restart the shake animation
+  el.classList.add('must-finish');
+  el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  return false;
+}
+
+export function DetailPanel({ personId, onClose }: { personId: string; onClose: () => void }) {
+  const { tree, peers, updatePerson, deletePerson, updatePresence, setLeaveGuard } = useBoard();
+  useEffect(() => {
+    setLeaveGuard(stopIfUnfinished);
+    return () => setLeaveGuard(null);
+  }, [setLeaveGuard]);
+  const p = tree.people[personId];
+  if (!p) return null;
+  const up = (fn: (p: Person) => void) => updatePerson(personId, fn);
+  const viewers = peers.filter((x) => x.openPersonId === personId);
+
+  // Broadcast which field this user is editing
+  const onFocus = (e: FocusEvent) => {
+    const el = (e.target as HTMLElement).closest<HTMLElement>('[data-field]');
+    updatePresence({ field: el?.dataset.field ?? null });
+  };
+  const onBlur = (e: FocusEvent) => {
+    const next = e.relatedTarget as HTMLElement | null;
+    if (!next || !e.currentTarget.contains(next)) updatePresence({ field: null });
+  };
+
+  return (
+    <PanelPersonContext.Provider value={personId}>
+      <aside className="panel" onFocus={onFocus} onBlur={onBlur}>
+        <header className="panel-head">
+          <ProfilePicture person={p} />
+          <div className="panel-title">
+            <h2>{displayName(p)}</h2>
+            <div className="muted">{lifespan(p)}</div>
+            {viewers.length > 0 && (
+              <div className="panel-viewers">
+                Also here:{' '}
+                {viewers.map((v) => (
+                  <Avatar key={v.id} name={v.name} color={v.color} initials={v.initials} small />
+                ))}
+              </div>
+            )}
+          </div>
+          <button className="icon close-btn" onClick={onClose} aria-label="Close">
+            <span className="close-x">✕</span>
+            <span className="close-back">← Back to tree</span>
+          </button>
+        </header>
+
+        <div className="panel-scroll">
+          <details open className="section">
+            <summary>Details</summary>
+            <div className="row2">
+              <PField k="firstName" label="First name">
+                <input value={p.firstName} onChange={(e) => up((x) => void (x.firstName = e.target.value))} />
+              </PField>
+              <PField k="middleName" label="Middle name(s)">
+                <input value={p.middleName ?? ''} onChange={(e) => up((x) => void (x.middleName = e.target.value))} />
+              </PField>
+            </div>
+            <div className="row2">
+              <PField k="surname" label="Surname">
+                <input value={p.surname} onChange={(e) => up((x) => void (x.surname = e.target.value))} />
+              </PField>
+              <PField k="maidenName" label="Maiden name">
+                <input value={p.maidenName} onChange={(e) => up((x) => void (x.maidenName = e.target.value))} />
+              </PField>
+            </div>
+            <div className="row2">
+              <PField k="gender" label="Gender">
+                <select value={p.gender} onChange={(e) => up((x) => void (x.gender = e.target.value as Gender))}>
+                  <option value="female">Female</option>
+                  <option value="male">Male</option>
+                  <option value="other">Other</option>
+                  <option value="unknown">Unknown</option>
+                </select>
+              </PField>
+            </div>
+            <PField k="birth" label="Birth date">
+              <FuzzyDateInput value={p.birth} onChange={(d) => up((x) => void (x.birth = d))} />
+            </PField>
+            <PField k="death" label="Death date">
+              <FuzzyDateInput value={p.death} onChange={(d) => up((x) => void (x.death = d))} />
+            </PField>
+          </details>
+
+          <FamilySection person={p} />
+          <RelationshipsSection person={p} />
+          <JobsSection person={p} up={up} />
+          <CustomSections person={p} up={up} />
+          {/* always the last section: every file on this card, wherever it's used */}
+          <AttachmentsSection person={p} up={up} />
+
+          <div className="panel-footer">
+            <button
+              className="danger"
+              onClick={async () =>
+                (await confirmAction({
+                  title: `Are you sure you want to delete ${displayName(p)}?`,
+                  message: 'Their card, documents and all their relationship lines will be removed. This can\'t be undone.',
+                  confirmLabel: 'Delete person',
+                })) && deletePerson(personId)
+              }
+            >
+              Delete person
+            </button>
+          </div>
+        </div>
+      </aside>
+    </PanelPersonContext.Provider>
+  );
+}
+
+// ---------------------------------------------------------------------------
+
+function ProfilePicture({ person }: { person: Person }) {
+  const { updatePerson } = useBoard();
+  const doc = person.documents.find((d) => d.id === person.profileDocId);
+  const url = useFileUrl(doc?.fileId);
+  const input = useRef<HTMLInputElement>(null);
+  const images = person.documents.filter((d) => isImage(d.mime) && d.fileId);
+
+  const upload = async (f: File | undefined) => {
+    if (!f) return;
+    const d = await storeUpload(f);
+    d.name = 'Profile photo';
+    updatePerson(person.id, (x) => {
+      x.documents.push(d);
+      x.profileDocId = d.id;
+    });
+  };
+
+  return (
+    <div className="profile">
+      <button className="profile-img" onClick={() => input.current?.click()} title="Upload a new profile picture">
+        {url ? <img src={url} alt="" /> : <span>+ Photo</span>}
+      </button>
+      <input ref={input} type="file" accept="image/*" hidden onChange={(e) => upload(e.target.files?.[0])} />
+      {images.length > 0 && (
+        <select
+          className="profile-pick"
+          value={person.profileDocId ?? ''}
+          onChange={(e) => updatePerson(person.id, (x) => void (x.profileDocId = e.target.value || undefined))}
+          title="Use an attached image as the profile picture"
+        >
+          <option value="">No picture</option>
+          {images.map((d) => (
+            <option key={d.id} value={d.id}>
+              {d.name || d.fileName}
+            </option>
+          ))}
+        </select>
+      )}
+    </div>
+  );
+}
+
+function FamilySection({ person }: { person: Person }) {
+  const { tree, focusPerson, openPerson } = useBoard();
+  const groups = immediateFamily(tree, person.id);
+  return (
+    <details open className="section">
+      <summary>Immediate family</summary>
+      {groups.length === 0 && <p className="muted">No relationships yet. Drag from the dot on one card to another card to connect people.</p>}
+      {groups.map((g) => (
+        <div key={g.label} className="family-group">
+          <h4>{g.label}</h4>
+          <div className="chips">
+            {g.people.map(({ id, role }) => (
+              <button
+                key={id + role}
+                className="chip"
+                onClick={() => {
+                  focusPerson(id);
+                  openPerson(id);
+                }}
+              >
+                <span className="chip-role">{role}</span> {displayName(tree.people[id])}
+              </button>
+            ))}
+          </div>
+        </div>
+      ))}
+    </details>
+  );
+}
+
+function RelationshipsSection({ person }: { person: Person }) {
+  const { tree, openRelDialog } = useBoard();
+  const us = unionsOf(tree, person.id).sort((a, b) => dateKey(a.start) - dateKey(b.start));
+  const links = parentLinks(tree).filter((r) => r.childId === person.id || r.parentId === person.id);
+  return (
+    <details className="section">
+      <summary>Marriages & relationships</summary>
+      {us.map((u) => (
+        <button key={u.id} className="rel-row" onClick={() => openRelDialog({ mode: 'edit', relId: u.id })}>
+          <strong>{unionTitle(u)}</strong> — {displayName(tree.people[otherSide(u, person.id)])}
+          <div className="muted small">
+            {u.unionKind === 'married' ? 'Married' : 'From'}: {formatDate(u.start) || 'unknown'}
+            {u.endReason && (
+              <>
+                {' · '}
+                {endReasonLabel[u.endReason]}
+                {formatDate(u.end) && `: ${formatDate(u.end)}`}
+              </>
+            )}
+          </div>
+        </button>
+      ))}
+      {links.map((r) => (
+        <button key={r.id} className="rel-row" onClick={() => openRelDialog({ mode: 'edit', relId: r.id })}>
+          {r.childId === person.id ? (
+            <>Child of <strong>{displayName(tree.people[r.parentId])}</strong></>
+          ) : (
+            <>Parent of <strong>{displayName(tree.people[r.childId])}</strong></>
+          )}
+        </button>
+      ))}
+      {us.length === 0 && links.length === 0 && <p className="muted">None recorded.</p>}
+      <button className="add" onClick={() => openRelDialog({ mode: 'create', aId: person.id })}>
+        + Add relationship
+      </button>
+    </details>
+  );
+}
+
+type Up = (fn: (p: Person) => void) => void;
+
+function JobsSection({ person, up }: { person: Person; up: Up }) {
+  return (
+    <details className="section">
+      <summary>Jobs {person.jobs.length > 0 && <span className="count">{person.jobs.length}</span>}</summary>
+      {person.jobs.map((j, i) => (
+        <div key={j.id} className="item">
+          <PField k={`job:${j.id}:title`} label="Job title">
+            <input
+              list="job-titles"
+              placeholder="e.g. Seamstress — choose or type a new one"
+              value={j.title}
+              onChange={(e) => up((x) => void (x.jobs[i].title = e.target.value))}
+            />
+          </PField>
+          <PField k={`job:${j.id}:start`} label="Start">
+            <FuzzyDateInput value={j.start} onChange={(d) => up((x) => void (x.jobs[i].start = d))} />
+          </PField>
+          <PField k={`job:${j.id}:end`} label="End">
+            <FuzzyDateInput value={j.end} onChange={(d) => up((x) => void (x.jobs[i].end = d))} />
+          </PField>
+          <button
+            className="link danger"
+            onClick={async () =>
+              (await confirmAction({ title: `Are you sure you want to remove the job "${j.title || 'Untitled job'}"?` })) &&
+              up((x) => void x.jobs.splice(x.jobs.findIndex((y) => y.id === j.id), 1))
+            }
+          >
+            Remove job
+          </button>
+        </div>
+      ))}
+      <button className="add" onClick={() => up((x) => void x.jobs.push({ id: uid(), title: '', start: {}, end: {} }))}>
+        + Add job
+      </button>
+    </details>
+  );
+}
+
+/** Photos plus common document types. */
+const ATTACH_ACCEPT =
+  'image/*,application/pdf,.doc,.docx,.odt,.rtf,.txt,.xls,.xlsx,.csv,audio/*,video/mp4,video/webm,video/quicktime';
+
+type AttachFilter = 'all' | 'images' | 'files';
+const FILTERS: { key: AttachFilter; label: string }[] = [
+  { key: 'all', label: 'All' },
+  { key: 'images', label: 'Images' },
+  { key: 'files', label: 'Files' },
+];
+const isPhotoDoc = (d: DocItem) => isImage(d.mime) && !!d.fileId;
+
+function AttachmentsSection({ person, up }: { person: Person; up: Up }) {
+  const input = useRef<HTMLInputElement>(null);
+  const [filter, setFilter] = useState<AttachFilter>('all');
+  /** New documents not yet confirmed with Done (not part of the card until then). */
+  const [pending, setPending] = useState<DocItem[]>([]);
+  const nImages = person.documents.filter(isPhotoDoc).length;
+  const counts: Record<AttachFilter, number> = { all: person.documents.length, images: nImages, files: person.documents.length - nImages };
+  const shown = person.documents.filter((d) => (filter === 'all' ? true : filter === 'images' ? isPhotoDoc(d) : !isPhotoDoc(d)));
+  const groups = new Map<string, DocItem[]>();
+  for (const d of shown) {
+    const k = d.section.trim();
+    groups.set(k, [...(groups.get(k) ?? []), d]);
+  }
+  const ordered = [...groups.entries()].sort(([a], [b]) => (a === '' ? 1 : b === '' ? -1 : a.localeCompare(b)));
+
+  const upload = async (files: FileList | null) => {
+    if (!files) return;
+    const docs = await Promise.all([...files].map(storeUpload));
+    setPending((p) => [...p, ...docs]);
+    if (input.current) input.current.value = '';
+  };
+  const dropPending = (id: string) => setPending((p) => p.filter((d) => d.id !== id));
+
+  return (
+    <details className="section attachments">
+      <summary>
+        Documents {person.documents.length > 0 && <span className="count">📎 {person.documents.length}</span>}
+      </summary>
+      <p className="muted small">
+        Every photo and document on this card, including ones added through a section's fields. Upload here directly, or from a
+        photo or attachment field in any section.
+      </p>
+      {person.documents.length > 0 && (
+        <div className="attach-filter" role="group" aria-label="Show">
+          {FILTERS.map((f) => (
+            <button key={f.key} className={filter === f.key ? 'on' : ''} aria-pressed={filter === f.key} onClick={() => setFilter(f.key)}>
+              {f.label} <span className="n">{counts[f.key]}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {person.documents.length > 0 && shown.length === 0 && (
+        <p className="muted small">{filter === 'images' ? 'No images on this card yet.' : 'No other files on this card yet.'}</p>
+      )}
+      {ordered.map(([section, docs]) => (
+        <div key={section || '__none'} className="doc-group">
+          <h4>{section || 'Not grouped'}</h4>
+          {docs.map((d) => (
+            <DocRow key={d.id} doc={d} person={person} up={up} />
+          ))}
+        </div>
+      ))}
+      {pending.length > 0 && (
+        <div className="doc-group">
+          <h4>New — click Done to add</h4>
+          {pending.map((d) => (
+            <DocRow
+              key={d.id}
+              doc={d}
+              person={person}
+              up={up}
+              isNew
+              onNewDone={(final) => {
+                up((x) => void x.documents.push(final));
+                dropPending(d.id);
+              }}
+              onNewCancel={() => {
+                if (d.fileId) storage.deleteFile(d.fileId);
+                dropPending(d.id);
+              }}
+            />
+          ))}
+        </div>
+      )}
+      <input ref={input} type="file" multiple accept={ATTACH_ACCEPT} hidden onChange={(e) => upload(e.target.files)} />
+      <div className="btn-row">
+        <button className="add" onClick={() => input.current?.click()}>
+          + Upload photo or file
+        </button>
+        <button
+          className="add"
+          onClick={() => setPending((p) => [...p, { id: uid(), name: '', date: {}, section: '', addedAt: new Date().toISOString() }])}
+          title="Note a document you know about but don't have a copy of"
+        >
+          + Record without file
+        </button>
+      </div>
+    </details>
+  );
+}
+
+type DocDraft = Pick<DocItem, 'name' | 'section' | 'date' | 'icon'>;
+
+/**
+ * One document. Read-only until "Edit"; edits are a local draft that only reaches the card (and autosave)
+ * on "Done" — "Cancel" throws them away. While editing, the row carries .doc.editing so the panel
+ * can stop the card closing (see useUnfinishedGuard).
+ */
+function DocRow({
+  doc,
+  person,
+  up,
+  isNew,
+  onNewDone,
+  onNewCancel,
+}: {
+  doc: DocItem;
+  person: Person;
+  up: Up;
+  isNew?: boolean;
+  onNewDone?: (d: DocItem) => void;
+  onNewCancel?: () => void;
+}) {
+  const url = useFileUrl(doc.fileId);
+  const [draft, setDraft] = useState<DocDraft | null>(isNew ? { name: doc.name, section: doc.section, date: doc.date, icon: doc.icon } : null);
+  const isProfile = person.profileDocId === doc.id;
+  const uses = attachmentUses(person, doc.id).filter((u) => u !== 'Profile picture');
+  const set = (patch: Partial<DocDraft>) => setDraft((d) => ({ ...d!, ...patch }));
+
+  const done = () => {
+    if (!draft) return;
+    if (isNew) onNewDone?.({ ...doc, ...draft });
+    else
+      up((x) => {
+        const d = x.documents.find((y) => y.id === doc.id);
+        if (d) Object.assign(d, draft);
+      });
+    setDraft(null);
+  };
+  const cancel = () => {
+    if (isNew) onNewCancel?.();
+    setDraft(null);
+  };
+  const remove = async () => {
+    const ok = await confirmAction({
+      title: `Are you sure you want to remove "${doc.name || doc.fileName || 'this document'}"?`,
+      message:
+        (uses.length ? `It's used in: ${uses.join(', ')}. Those fields will be emptied. ` : '') +
+        (doc.fileId ? 'The file will be deleted. ' : '') +
+        "This can't be undone.",
+    });
+    if (!ok) return;
+    up((x) => {
+      x.documents = x.documents.filter((d) => d.id !== doc.id);
+      if (x.profileDocId === doc.id) x.profileDocId = undefined;
+      for (const sec of x.sections) for (const f of sec.fields ?? []) if (f.docId === doc.id) f.docId = undefined;
+    });
+    if (doc.fileId) await storage.deleteFile(doc.fileId);
+  };
+
+  return (
+    <div className={'doc' + (draft ? ' editing' : '')} data-doc={doc.id}>
+      <a className="doc-thumb" href={url} target="_blank" rel="noreferrer" title="Open">
+        {isImage(doc.mime) && url ? <img src={url} alt="" /> : <span>{docIcon(draft ? { ...doc, icon: draft.icon } : doc)}</span>}
+      </a>
+      {draft ? (
+        <div className="doc-fields">
+          <p className="unfinished-msg" role="alert">
+            Finish this first: click Done to keep your changes, or Cancel to undo them.
+          </p>
+          <PField k={`doc:${doc.id}:name`}>
+            <input placeholder="Name, e.g. Death certificate" value={draft.name} autoFocus onChange={(e) => set({ name: e.target.value })} />
+          </PField>
+          <PField k={`doc:${doc.id}:section`}>
+            <input list="section-titles" placeholder="Group (choose or type new)" value={draft.section} onChange={(e) => set({ section: e.target.value })} />
+          </PField>
+          <PField k={`doc:${doc.id}:date`}>
+            <FuzzyDateInput value={draft.date} onChange={(date) => set({ date })} />
+          </PField>
+          {!(isImage(doc.mime) && doc.fileId) && (
+            <PField k={`doc:${doc.id}:icon`} label="Icon">
+              <div className="icon-picker" role="radiogroup" aria-label="Icon">
+                {DOC_ICONS.map((ic) => {
+                  const on = docIcon({ ...doc, icon: draft.icon }) === ic.icon;
+                  return (
+                    <button
+                      key={ic.icon}
+                      type="button"
+                      role="radio"
+                      aria-checked={on}
+                      aria-label={ic.label}
+                      title={ic.label}
+                      className={on ? 'on' : ''}
+                      onClick={() => set({ icon: ic.icon })}
+                    >
+                      {ic.icon}
+                    </button>
+                  );
+                })}
+              </div>
+            </PField>
+          )}
+          <div className="doc-actions">
+            <span className="spacer" />
+            <button onClick={cancel}>Cancel</button>
+            <button className="primary" onClick={done}>
+              Done
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="doc-fields doc-read">
+          <div className="doc-name">{doc.name || doc.fileName || <span className="muted">Untitled document</span>}</div>
+          <div className="muted small">
+            {[formatDate(doc.date), doc.fileName && doc.fileName !== doc.name ? doc.fileName : '', doc.fileId ? '' : 'No file — record only']
+              .filter(Boolean)
+              .join(' · ')}
+          </div>
+          {uses.length > 0 && <div className="muted small">Used in: {uses.join(' · ')}</div>}
+          <div className="doc-actions">
+            <button className="link" onClick={() => setDraft({ name: doc.name, section: doc.section, date: doc.date, icon: doc.icon })}>
+              ✎ Edit
+            </button>
+            {isImage(doc.mime) &&
+              (isProfile ? (
+                <span className="badge">Profile picture</span>
+              ) : (
+                <button className="link" onClick={() => up((x) => void (x.profileDocId = doc.id))}>
+                  Use as profile picture
+                </button>
+              ))}
+            <button className="link danger" onClick={remove}>
+              Remove
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function CustomSections({ person, up }: { person: Person; up: Up }) {
+  const { tree } = useBoard();
+  const [choosing, setChoosing] = useState(false);
+  const templates = templatesOf(tree);
+  const add = (sec: CustomSection) => {
+    up((x) => void x.sections.push(sec));
+    setChoosing(false);
+  };
+  const blank = () => add({ id: uid(), title: '', text: '', fields: [] });
+  return (
+    <>
+      {person.sections.map((s, i) => (
+        <CustomSectionView key={s.id} person={person} section={s} index={i} up={up} />
+      ))}
+      {choosing ? (
+        <div className="add-section-menu item">
+          <b>Add a section</b>
+          <button className="tpl-choice" onClick={blank}>
+            <span>Blank section</span>
+            <span className="muted small">Choose a title and add your own fields</span>
+          </button>
+          {templates.map((t) => (
+            <button key={t.id} className="tpl-choice" onClick={() => add(sectionFromTemplate(t))}>
+              <span>📋 {t.title || 'Untitled'}</span>
+              <span className="muted small">{t.fields.map((f) => f.label || 'Untitled').join(', ') || 'No fields'}</span>
+            </button>
+          ))}
+          <button className="link" onClick={() => setChoosing(false)}>
+            Cancel
+          </button>
+        </div>
+      ) : (
+        <button className="add section-add" onClick={() => (templates.length ? setChoosing(true) : blank())}>
+          + Add section
+        </button>
+      )}
+    </>
+  );
+}
+
+function CustomSectionView({ person, section: s, index: i, up }: { person: Person; section: CustomSection; index: number; up: Up }) {
+  const { tree, updateBoard } = useBoard();
+  const [adding, setAdding] = useState(false);
+  const [updating, setUpdating] = useState(false);
+  const [saved, setSaved] = useState('');
+  const fields = s.fields ?? [];
+  const sec = (x: Person) => x.sections[i];
+  const tpl = findTemplate(tree, s.templateId);
+  const proposed = updating ? proposedFromSection(tree, s) : undefined;
+
+  const flash = (msg: string) => {
+    setSaved(msg);
+    setTimeout(() => setSaved(''), 2500);
+  };
+  const saveTemplate = () => {
+    if (!s.title.trim() && !confirm('This section has no title. Save it as a template anyway?')) return;
+    updateBoard((t) => void saveAsTemplate(t, person.id, s.id));
+    flash('Saved as template');
+  };
+
+  const addField = (label: string, type: FieldType) =>
+    up((x) => {
+      const t = sec(x);
+      t.fields = [...(t.fields ?? []), { id: uid(), label: label.trim(), type }];
+    });
+
+  return (
+    <details open className="section custom">
+      <summary>
+        {s.title || 'Untitled section'}
+        {tpl && (
+          <span className="tpl-badge" title={`Uses the template "${tpl.title || 'Untitled'}"`}>
+            📋 template
+          </span>
+        )}
+      </summary>
+      <PField k={`section:${s.id}:title`} label="Section title">
+        <input
+          list="section-titles"
+          placeholder="Choose an existing title or type a new one"
+          value={s.title}
+          onChange={(e) => up((x) => void (sec(x).title = e.target.value))}
+        />
+      </PField>
+      <PField k={`section:${s.id}:text`} label="Text">
+        <textarea rows={3} value={s.text} onChange={(e) => up((x) => void (sec(x).text = e.target.value))} />
+      </PField>
+
+      {fields.map((f, fi) => (
+        <FieldView
+          key={f.id}
+          person={person}
+          section={s}
+          field={f}
+          update={(fn) => up((x) => fn(sec(x).fields![fi], x))}
+          remove={() => up((x) => void sec(x).fields!.splice(fi, 1))}
+          move={(dir) =>
+            up((x) => {
+              const arr = sec(x).fields!;
+              const j = fi + dir;
+              if (j < 0 || j >= arr.length) return;
+              [arr[fi], arr[j]] = [arr[j], arr[fi]];
+            })
+          }
+        />
+      ))}
+
+      {adding ? (
+        <AddFieldForm
+          onAdd={(label, type) => {
+            addField(label, type);
+            setAdding(false);
+          }}
+          onCancel={() => setAdding(false)}
+        />
+      ) : (
+        <div className="btn-row">
+          <button className="add" onClick={() => setAdding(true)}>
+            + Add field
+          </button>
+          <span className="spacer" />
+          <button
+            className="link danger"
+            onClick={async () =>
+              (await confirmAction({
+                title: `Are you sure you want to remove the section "${s.title || 'Untitled section'}"?`,
+                message: `Its text${fields.length ? ` and ${fields.length} field${fields.length === 1 ? '' : 's'}` : ''} will be removed from this card. Documents stay under Documents.`,
+                confirmLabel: 'Remove section',
+              })) && up((x) => void x.sections.splice(x.sections.findIndex((y) => y.id === s.id), 1))
+            }
+          >
+            Remove section
+          </button>
+        </div>
+      )}
+      <div className="tpl-row">
+        {tpl ? (
+          <>
+            <span className="muted small">Template: {tpl.title || 'Untitled'}</span>
+            <span className="spacer" />
+            <button className="link" onClick={() => setUpdating(true)} title="Save this section's title and fields into the template">
+              Update template
+            </button>
+            <button className="link" onClick={saveTemplate} title="Save this section as a separate, new template">
+              Save as new template
+            </button>
+          </>
+        ) : (
+          <>
+            <span className="spacer" />
+            <button className="link" onClick={saveTemplate} title="Snapshot this section's title and fields for use on other cards">
+              Save as template
+            </button>
+          </>
+        )}
+        {saved && <span className="saved-flash">✓ {saved}</span>}
+      </div>
+      {updating && tpl && proposed && (
+        <ApplyTemplateDialog
+          prev={tpl}
+          next={proposed}
+          exceptSectionId={s.id}
+          apply={(t, mode) => updateTemplateFromSection(t, person.id, s.id, mode)}
+          onClose={(done) => {
+            setUpdating(false);
+            if (done) flash('Template updated');
+          }}
+        />
+      )}
+    </details>
+  );
+}
+
+function AddFieldForm({ onAdd, onCancel }: { onAdd: (label: string, type: FieldType) => void; onCancel: () => void }) {
+  const [label, setLabel] = useState('');
+  const [type, setType] = useState<FieldType>('text');
+  return (
+    <div className="add-field item">
+      <div className="row2">
+        <div className="field">
+          <label>Field label</label>
+          <input
+            autoFocus
+            list="field-labels"
+            placeholder="e.g. Regiment, Place of burial"
+            value={label}
+            onChange={(e) => setLabel(e.target.value)}
+            onKeyDown={(e) => e.key === 'Enter' && label.trim() && onAdd(label, type)}
+          />
+        </div>
+        <div className="field">
+          <label>Type</label>
+          <select value={type} onChange={(e) => setType(e.target.value as FieldType)}>
+            {(Object.keys(fieldTypeLabel) as FieldType[]).map((t) => (
+              <option key={t} value={t}>
+                {fieldTypeLabel[t]}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+      <div className="btn-row">
+        <button className="primary" disabled={!label.trim()} onClick={() => onAdd(label, type)}>
+          Add field
+        </button>
+        <button onClick={onCancel}>Cancel</button>
+      </div>
+    </div>
+  );
+}
+
+function FieldView({
+  person,
+  section,
+  field: f,
+  update,
+  remove,
+  move,
+}: {
+  person: Person;
+  section: CustomSection;
+  field: SectionField;
+  update: (fn: (f: SectionField, p: Person) => void) => void;
+  remove: () => void;
+  move: (dir: -1 | 1) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const k = `section:${section.id}:field:${f.id}`;
+  return (
+    <div className="custom-field">
+      <div className="custom-field-head">
+        {editing ? (
+          <>
+            <input
+              className="field-label-input"
+              list="field-labels"
+              value={f.label}
+              onChange={(e) => update((x) => void (x.label = e.target.value))}
+              aria-label="Field label"
+              autoFocus
+            />
+            <select value={f.type} onChange={(e) => update((x) => void (x.type = e.target.value as FieldType))} aria-label="Field type">
+              {(Object.keys(fieldTypeLabel) as FieldType[]).map((t) => (
+                <option key={t} value={t}>
+                  {fieldTypeLabel[t]}
+                </option>
+              ))}
+            </select>
+            <button className="icon small-btn" onClick={() => move(-1)} title="Move up" aria-label="Move up">
+              ↑
+            </button>
+            <button className="icon small-btn" onClick={() => move(1)} title="Move down" aria-label="Move down">
+              ↓
+            </button>
+            <button
+              className="link danger"
+              onClick={async () =>
+                (await confirmAction({
+                  title: `Are you sure you want to remove the field "${f.label || 'Untitled field'}"?`,
+                  message: fieldInUse(f) ? "What's entered in it will be removed from this card." : undefined,
+                  confirmLabel: 'Remove field',
+                })) && remove()
+              }
+            >
+              Remove
+            </button>
+            <button className="link" onClick={() => setEditing(false)}>
+              Done
+            </button>
+          </>
+        ) : (
+          <>
+            <span className="custom-field-label">{f.label || 'Untitled field'}</span>
+            <span className="muted small">{fieldTypeLabel[f.type]}</span>
+            <button className="icon small-btn" onClick={() => setEditing(true)} title="Edit label or type" aria-label="Edit field">
+              ✎
+            </button>
+          </>
+        )}
+      </div>
+      <PField k={k}>
+        {f.type === 'text' && <input value={f.text ?? ''} onChange={(e) => update((x) => void (x.text = e.target.value))} />}
+        {f.type === 'paragraph' && (
+          <textarea rows={4} value={f.text ?? ''} onChange={(e) => update((x) => void (x.text = e.target.value))} />
+        )}
+        {f.type === 'date' && <FuzzyDateInput value={f.date ?? {}} onChange={(d) => update((x) => void (x.date = d))} />}
+        {(f.type === 'photo' || f.type === 'attachment') && (
+          <AttachmentPicker person={person} section={section} field={f} update={update} />
+        )}
+      </PField>
+    </div>
+  );
+}
+
+/** For photo / attachment fields: choose one of this card's attachments, or upload a new one. */
+function AttachmentPicker({
+  person,
+  section,
+  field: f,
+  update,
+}: {
+  person: Person;
+  section: CustomSection;
+  field: SectionField;
+  update: (fn: (f: SectionField, p: Person) => void) => void;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  const photo = f.type === 'photo';
+  const doc = person.documents.find((d) => d.id === f.docId);
+  const url = useFileUrl(doc?.fileId);
+  const photos = person.documents.filter(isPhotoDoc);
+  const files = person.documents.filter((d) => !isPhotoDoc(d));
+  const options = photo ? photos : person.documents;
+
+  const upload = async (file: File | undefined) => {
+    if (!file) return;
+    const d = await storeUpload(file);
+    d.name = f.label || d.name;
+    d.section = section.title; // grouped under this section in Documents
+    update((x, p) => {
+      p.documents.push(d);
+      x.docId = d.id;
+    });
+    if (input.current) input.current.value = '';
+  };
+
+  return (
+    <div className="attach-picker">
+      {doc && (
+        <div className="attach-current">
+          <a className="doc-thumb" href={url} target="_blank" rel="noreferrer" title="Open">
+            {isImage(doc.mime) && url ? <img src={url} alt="" /> : <span>{docIcon(doc)}</span>}
+          </a>
+          <span className="attach-name">{doc.name || doc.fileName || 'Attachment'}</span>
+        </div>
+      )}
+      <div className="attach-controls">
+        <select
+          value={f.docId ?? ''}
+          onChange={(e) => update((x) => void (x.docId = e.target.value || undefined))}
+          aria-label={photo ? 'Choose a photo' : 'Choose a document'}
+        >
+          <option value="">{options.length ? `Choose from this card's ${photo ? 'photos' : 'documents'}…` : `No ${photo ? 'photos' : 'documents'} yet`}</option>
+          {(photo ? [['Photos', photos]] : [['Photos', photos], ['Files', files]]).map(([label, ds]) =>
+            (ds as DocItem[]).length ? (
+              <optgroup key={label as string} label={label as string}>
+                {(ds as DocItem[]).map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {d.name || d.fileName || 'Untitled'}
+                  </option>
+                ))}
+              </optgroup>
+            ) : null,
+          )}
+        </select>
+        <button className="add" onClick={() => input.current?.click()}>
+          {photo ? '+ Upload photo' : '+ Upload photo or file'}
+        </button>
+        <input ref={input} type="file" accept={photo ? 'image/*' : ATTACH_ACCEPT} hidden onChange={(e) => upload(e.target.files?.[0])} />
+      </div>
+    </div>
+  );
+}

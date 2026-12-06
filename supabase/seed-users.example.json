@@ -1,0 +1,22 @@
+{
+  "$comment": "EXAMPLE ONLY. The real list lives in the SEED_USERS GitHub secret (same shape, without this comment), so no family names are in the repo. No passwords: everyone signs in with the SEED_PASSWORD secret. mustChangePassword true = each person picks their own password at first sign-in. username defaults to first.last; add \"email\" to use a real address instead. Roles: owner / editor / viewer; exactly one owner.",
+  "treeName": "Family tree",
+  "mustChangePassword": false,
+  "users": [
+    {
+      "name": "Sam Taylor",
+      "role": "owner",
+      "color": "#7048e8"
+    },
+    {
+      "name": "Jordan Lee",
+      "role": "editor",
+      "color": "#1c7ed6"
+    },
+    {
+      "name": "Robin Patel",
+      "role": "viewer",
+      "color": "#2f9e44"
+    }
+  ]
+}

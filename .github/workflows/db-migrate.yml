@@ -1,0 +1,47 @@
+name: Database migrations
+
+# Tests supabase/migrations on every change (throwaway Postgres, no secrets), and applies them to your
+# Supabase project only when you run this workflow by hand (Actions → Database migrations → Run workflow).
+on:
+  push:
+    paths: ['supabase/**', 'scripts/ops/migrate.sh', 'scripts/ops/test/**']
+  pull_request:
+    paths: ['supabase/**', 'scripts/ops/migrate.sh', 'scripts/ops/test/**']
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: 'Apply pending migrations to Supabase (untick for a dry run that only lists them)'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: db-migrate
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test migrations + security rules on a throwaway Postgres
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql
+          scripts/ops/test/test-migrations.sh
+
+  apply:
+    if: github.event_name == 'workflow_dispatch'
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install psql
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client
+      - name: Migrate
+        run: scripts/ops/migrate.sh ${{ !inputs.apply && '--dry-run' || '' }}
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}

@@ -1,0 +1,264 @@
+#!/usr/bin/env node
+/**
+ * Regenerates the tutorial screenshots in public/tutorial/ by driving the real app.
+ * Run after any user-facing change:   npm run tutorial:screenshots
+ *
+ * Needs Playwright with Chromium available (`require('playwright')`); it builds the
+ * app, starts `vite preview` on a spare port, captures each scene, then stops.
+ * Each scene's file name must match an `image` in src/tutorial.ts.
+ */
+const { spawn, execSync } = require('node:child_process');
+const fs = require('node:fs');
+const path = require('node:path');
+const { chromium } = require('playwright');
+
+const ROOT = path.resolve(__dirname, '..');
+const OUT = path.join(ROOT, 'public', 'tutorial');
+const PORT = 4179;
+const URL = `http://127.0.0.1:${PORT}/family-tree/`;
+const VIEW = { width: 1280, height: 720 };
+
+const HL_CSS = `.tut-hl { outline: 3px solid #e8590c !important; outline-offset: 3px; border-radius: 8px; box-shadow: 0 0 0 9px rgba(232,89,12,0.18) !important; }`;
+
+async function main() {
+  fs.mkdirSync(OUT, { recursive: true });
+  if (!process.argv.includes('--no-build')) execSync('npm run build', { cwd: ROOT, stdio: 'inherit' });
+  const server = spawn('npx', ['vite', 'preview', '--host', '127.0.0.1', '--port', String(PORT), '--strictPort', '--bypass-lock'], { cwd: ROOT, stdio: 'ignore' });
+  try {
+    await waitFor(URL);
+    await capture();
+  } finally {
+    server.kill();
+  }
+}
+
+async function waitFor(url) {
+  for (let i = 0; i < 150; i++) {
+    try {
+      if ((await fetch(url)).ok) return;
+    } catch {}
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  throw new Error('preview server did not start');
+}
+
+/** A browser tab signed in as a given person (one shared context, so tabs can see each other). */
+async function newUser(ctx, name, color, initials) {
+  const page = await ctx.newPage();
+  await page.addInitScript(
+    ([name, color, initials]) => {
+      localStorage.setItem('ft-tutorial-seen', '1');
+      if (!sessionStorage.getItem('ft-me'))
+        sessionStorage.setItem('ft-me', JSON.stringify({ id: name + Math.random(), name, color, initials }));
+    },
+    [name, color, initials],
+  );
+  return page;
+}
+
+async function capture() {
+  const browser = await chromium.launch();
+  const ctx = await browser.newContext({ viewport: VIEW, deviceScaleFactor: 1 });
+  const page = await newUser(ctx, 'Alex Morgan', '#1c7ed6');
+  await page.goto(URL);
+  await page.waitForSelector('.card');
+  await page.addStyleTag({ content: HL_CSS });
+  await page.waitForTimeout(600);
+
+  const shot = async (file) => {
+    await page.waitForTimeout(250);
+    await page.screenshot({ path: path.join(OUT, file), type: 'jpeg', quality: 82 });
+    await page.evaluate(() => document.querySelectorAll('.tut-hl').forEach((e) => e.classList.remove('tut-hl')));
+    console.log('  ✓', file);
+  };
+  const hl = (sel) => page.locator(sel).first().evaluate((e) => e.classList.add('tut-hl'));
+  const closePanel = async () => {
+    if (await page.locator('.panel').count()) await page.click('.close-btn');
+  };
+  const open = async (name) => {
+    await closePanel();
+    await page.click(`.card:has-text("${name}")`);
+    await page.waitForSelector('.panel');
+  };
+  const expand = (title) =>
+    page.locator('.panel details.section > summary', { hasText: title }).first().evaluate((s) => (s.parentElement.open = true));
+
+  // board
+  await shot('board.jpg');
+
+  // new card
+  await hl('.toolbar button:has-text("New card")');
+  await page.click('.toolbar button:has-text("New card")');
+  await hl('.toolbar button:has-text("New card")');
+  await page.fill('[data-field="firstName"] input', 'Eleanor');
+  await page.fill('[data-field="surname"] input', 'Whitmore');
+  await shot('new-card.jpg');
+  await page.click('.panel-footer button.danger');
+  await page.click('.confirm-dialog button.danger-solid');
+  await page.waitForTimeout(200);
+
+  // photo: show the row-matching step with a sample handwritten-style card
+  const cardImg = path.join(ROOT, 'node_modules', '.tutorial-card.png');
+  await makeCard(browser, cardImg);
+  await page.click('.toolbar button:has-text("Card from photo")');
+  await page.setInputFiles('.modal input[type=file]', cardImg);
+  await page.waitForSelector('.map-row', { timeout: 120000 });
+  await page.locator('.row-box').nth(1).click();
+  await shot('photo.jpg');
+  await page.click('.modal button:has-text("Cancel")');
+
+  // details
+  await open("Mary Elizabeth");
+  await hl('.panel details.section');
+  await shot('details.jpg');
+
+  // connect: drag from Ruth's dot to Lily
+  await closePanel();
+  await page.hover('.card:has-text("Ruth")');
+  const from = await page.locator('.react-flow__node:has-text("Ruth") .react-flow__handle[data-handleid="right"]').boundingBox();
+  const to = await page.locator('.react-flow__node:has-text("Lily") .react-flow__handle[data-handleid="left"]').boundingBox();
+  await page.mouse.move(from.x + 5, from.y + 5);
+  await page.mouse.down();
+  await page.mouse.move(to.x + 5, to.y + 5, { steps: 12 });
+  await page.mouse.up();
+  await page.waitForSelector('.modal');
+  await hl('.radio-list');
+  await shot('connect.jpg');
+  await page.click('.modal button:has-text("Cancel")');
+
+  // move: hover a draggable line segment
+  const seg = await page.evaluate(() => {
+    const r = [...document.querySelectorAll('.seg-handle.seg-y')].map((e) => e.getBoundingClientRect()).sort((a, b) => b.width - a.width)[0];
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  });
+  await page.mouse.move(seg.x, seg.y);
+  await page.mouse.down();
+  await page.mouse.move(seg.x, seg.y - 18, { steps: 5 });
+  await shot('move.jpg');
+  await page.mouse.move(seg.x, seg.y, { steps: 3 });
+  await page.mouse.up();
+  await page.keyboard.press('Escape');
+
+  // immediate family
+  await open("Ruth");
+  await hl('.panel details.section:nth-of-type(2)');
+  await shot('family.jpg');
+
+  // jobs
+  await open("Arthur James");
+  await expand('Jobs');
+  await page.locator('.panel details.section > summary', { hasText: 'Jobs' }).scrollIntoViewIfNeeded();
+  await hl('.panel details.section:has(> summary:has-text("Jobs"))');
+  await shot('jobs.jpg');
+
+  // sections + fields: Arthur's "Military service", adding a photo field
+  const mil = page.locator('.panel details.custom:has(> summary:has-text("Military service"))');
+  await mil.locator('button:has-text("+ Add field")').click();
+  await mil.locator('.add-field input').fill('Medal');
+  await mil.locator('.add-field select').selectOption('photo');
+  await mil.locator('.add-field').scrollIntoViewIfNeeded();
+  await hl('.panel details.custom:has(> summary:has-text("Military service"))');
+  await shot('sections.jpg');
+  await mil.locator('.add-field button:has-text("Cancel")').click();
+
+  // templates: rename a field in Arthur's section and click "Update template"
+  const reg = mil.locator('.custom-field').filter({ has: page.locator('.custom-field-label:text-is("Regiment")') });
+  await reg.locator('button[aria-label="Edit field"]').click();
+  await mil.locator('.field-label-input').fill('Regiment or ship');
+  await mil.locator('.custom-field-head button:has-text("Done")').click();
+  await mil.locator('button:has-text("Update template")').click();
+  await page.waitForSelector('.tpl-apply');
+  await hl('.tpl-apply .radio-list');
+  await shot('templates.jpg');
+  await page.click('.tpl-apply button:has-text("Cancel")');
+
+  // documents
+  await open("Edith");
+  await expand('Documents');
+  const img = path.join(ROOT, 'node_modules', '.tutorial-photo.png');
+  await makePhoto(browser, img);
+  await page.setInputFiles('.panel details.attachments input[type=file]', img);
+  await page.waitForTimeout(600);
+  const fresh = page.locator('.panel .doc.editing');
+  await fresh.locator('input[placeholder^="Name"]').fill('Wedding photograph');
+  await fresh.locator('input[placeholder^="Group"]').fill('Photos');
+  await fresh.locator('button:has-text("Done")').click();
+  await page.locator('.panel button:has-text("Use as profile picture")').first().click();
+  // show a document being edited (Cancel / Done)
+  const certId = await page.locator('.panel .doc').filter({ hasText: 'Death certificate' }).getAttribute('data-doc');
+  const cert = page.locator(`.panel .doc[data-doc="${certId}"]`);
+  await cert.locator('button:has-text("Edit")').click();
+  await cert.locator('input[placeholder^="Name"]').fill('Death certificate (original with Aunt June)');
+  await cert.locator('.icon-picker button[aria-label^="Certificate"]').click();
+  await page.locator('.panel details.attachments > summary').scrollIntoViewIfNeeded();
+  await hl('.panel details.attachments');
+  await shot('attachments.jpg');
+  await page.locator('.panel .doc.editing button:has-text("Cancel")').click();
+  await closePanel();
+
+  // together: a second person opens Mary and edits a field
+  const other = await newUser(ctx, 'Jordan Lee', '#2f9e44', 'JL');
+  await other.goto(URL);
+  await other.waitForSelector('.card');
+  await other.click('.card:has-text("Mary Elizabeth")');
+  await other.click('[data-field="birth"] input[aria-label="Day"]');
+  await other.mouse.move(640, 420);
+  await page.waitForTimeout(800);
+  await page.click('.card:has-text("Mary Elizabeth")');
+  await page.waitForTimeout(500);
+  await other.mouse.move(520, 300, { steps: 4 });
+  await page.waitForTimeout(500);
+  await hl('.people-online');
+  await shot('together.jpg');
+  await other.close();
+  await closePanel();
+
+  // preferences
+  await page.click('.me-btn');
+  await page.fill('.initials-input', 'AM');
+  await hl('.modal .swatches');
+  await shot('preferences.jpg');
+  await page.click('.modal button:has-text("Cancel")');
+
+  // signing in (the sign-in screen, shown via #preview-login since the screenshot build has no Supabase)
+  const login = await newUser(ctx, 'Alex Morgan', '#1c7ed6', 'AM');
+  await login.goto(URL + '#preview-login');
+  await login.waitForSelector('.auth-card');
+  await login.fill('#login-name', 'Sam Taylor');
+  await login.fill('#login-password', 'xxxxxxxxxxxxxxxx');
+  await login.click('text=Forgot password?');
+  await login.waitForTimeout(250);
+  await login.screenshot({ path: path.join(OUT, 'signin.jpg'), type: 'jpeg', quality: 82 });
+  console.log('  ✓ signin.jpg');
+  await login.close();
+
+  // saving: the Advanced menu (templates & backups, export, import)
+  await page.click('.adv-menu > button');
+  await hl('.adv-menu-list');
+  await shot('saving.jpg');
+  await page.keyboard.press('Escape');
+
+  await browser.close();
+}
+
+/** A sample record card written with labels, for the photo screenshot. */
+async function makeCard(browser, file) {
+  const p = await browser.newPage({ viewport: { width: 900, height: 600 } });
+  const rows = ['<b>Name:</b> MARGARET ELLEN DOYLE', "<b>Née:</b> O'BRIEN", '<b>Gender:</b> F', '<b>Born:</b> 12 MARCH 1891', '<b>Died:</b> ABT 1962', '<b>Place of birth:</b> CORK'];
+  await p.setContent(`<div style="font:30px 'Courier New';padding:36px;background:#fffdf6;width:760px;line-height:56px">${rows.map((r) => `<div>${r}</div>`).join('')}</div>`);
+  await p.locator('div').first().screenshot({ path: file });
+  await p.close();
+}
+
+/** A stand-in "old photo" for the documents screenshot. */
+async function makePhoto(browser, file) {
+  const p = await browser.newPage({ viewport: { width: 400, height: 300 } });
+  await p.setContent(`<body style="margin:0"><div style="width:400px;height:300px;background:radial-gradient(circle at 50% 40%,#d8c7a4,#7a6448);display:grid;place-items:center;font:20px Georgia;color:#3b2f25">Wedding, 1903</div></body>`);
+  await p.screenshot({ path: file });
+  await p.close();
+}
+
+main().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});
