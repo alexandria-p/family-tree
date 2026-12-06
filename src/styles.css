@@ -611,3 +611,4 @@ button.link.read-person { min-height: 0; line-height: inherit; text-align: left;
 .undo-redo button { min-width: 32px; padding: 4px 8px; font-size: 16px; line-height: 1; }
 .undo-redo button:disabled { opacity: 0.35; cursor: default; }
 .react-flow__panel.undo-flash { background: #3b2f24; color: #fff; padding: 6px 14px; border-radius: 16px; font-size: 14px; box-shadow: 0 2px 8px rgba(0,0,0,0.2); margin-bottom: 24px; }
+.view-only-note { margin: 10px 16px 0; }

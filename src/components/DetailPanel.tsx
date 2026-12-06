@@ -145,14 +145,15 @@ const genderIcon = (p: Person) => ({ female: '♀', male: '♂', other: '⚥', u
 let chosenView: 'edit' | 'read' | null = null;
 
 export function DetailPanel({ personId, onClose }: { personId: string; onClose: () => void }) {
-  const { tree, peers, updatePerson, deletePerson, updatePresence, setLeaveGuard } = useBoard();
+  const { tree, peers, updatePerson, deletePerson, updatePresence, setLeaveGuard, readOnly } = useBoard();
   useEffect(() => {
     setLeaveGuard(stopIfUnfinished);
     return () => setLeaveGuard(null);
   }, [setLeaveGuard]);
   const { cardView } = usePrefs();
   // Read or edit: starts as the person's preference, and stays as chosen while they move between cards
-  const [view, setViewState] = useState<'edit' | 'read'>(chosenView ?? cardView);
+  const [chosen, setViewState] = useState<'edit' | 'read'>(chosenView ?? cardView);
+  const view = readOnly ? 'read' : chosen; // viewers can't change anything, so they always see Read
   const setView = (v: 'edit' | 'read') => setViewState((chosenView = v));
   const p = tree.people[personId];
   if (!p) return null;
@@ -194,6 +195,9 @@ export function DetailPanel({ personId, onClose }: { personId: string; onClose: 
             <span className="close-back">← Back to tree</span>
           </button>
         </header>
+        {readOnly ? (
+          <p className="view-only-note muted small">You can view this family tree, but not change it.</p>
+        ) : (
         <div className="view-tabs" role="tablist" aria-label="View">
           <button role="tab" className={view === 'edit' ? 'on' : ''} aria-selected={view === 'edit'} onClick={() => switchTo('edit')}>
             ✎ Edit
@@ -202,6 +206,7 @@ export function DetailPanel({ personId, onClose }: { personId: string; onClose: 
             👁 Read
           </button>
         </div>
+        )}
 
         <div className="panel-scroll">
           {cardSize > CARD_WARN_BYTES && (

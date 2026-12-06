@@ -850,6 +850,7 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
           updateRoute,
           openPerson,
           setLeaveGuard,
+          readOnly,
           focusPerson,
           openRelDialog: setRelDialog,
           updatePresence,
