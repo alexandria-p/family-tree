@@ -327,7 +327,13 @@ button, .chip, summary, a { touch-action: manipulation; } /* no double-tap zoom 
 
 /* tutorial wizard */
 .modal.tutorial { width: 760px; display: flex; flex-direction: column; }
-.tutorial-head { display: flex; align-items: center; justify-content: space-between; margin: -8px -8px 6px 0; }
+.tutorial-head { display: flex; align-items: center; gap: 10px; margin: -8px -8px 6px 0; }
+.tutorial-parts { display: inline-flex; border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
+.tutorial-parts button { border: 0; border-radius: 0; background: #fff; min-height: 0; padding: 4px 12px; font-size: 13px; color: var(--muted); }
+.tutorial-parts button + button { border-left: 1px solid var(--line); }
+.tutorial-parts button.on { background: var(--accent); color: #fff; }
+.tutorial-checkpoint { text-align: center; padding: 28px 12px 8px; max-width: 520px; margin: 0 auto; }
+.tutorial-checkpoint-icon { font-size: 44px; }
 .tutorial-shot { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--bg); aspect-ratio: 16 / 9; display: grid; place-items: center; }
 .tutorial-shot img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .modal.tutorial h2 { margin: 16px 0 6px; }
@@ -552,10 +558,10 @@ button.doc-thumb:disabled { cursor: default; opacity: 1; }
 .preview-other { padding: 30px; }
 a.button-link { display: inline-flex; align-items: center; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; text-decoration: none; color: inherit; background: #fff; }
 /* Edit / Read switch at the top of an open card */
-.view-tabs { display: flex; border-bottom: 1px solid var(--line); background: #fff; }
-.view-tabs button { flex: 1; border: 0; border-radius: 0; background: none; min-height: 40px; padding: 8px 12px; font-size: 14px; color: var(--muted); border-bottom: 3px solid transparent; margin-bottom: -1px; }
-.view-tabs button:hover { color: var(--text, inherit); background: rgba(0,0,0,0.03); }
-.view-tabs button.on { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
+.view-tabs { display: flex; background: var(--accent); }
+.view-tabs button { flex: 1; border: 0; border-radius: 0; background: none; min-height: 40px; padding: 8px 12px; font-size: 14px; color: rgba(255,255,255,0.78); border-bottom: 3px solid transparent; }
+.view-tabs button:hover { color: #fff; background: rgba(255,255,255,0.08); }
+.view-tabs button.on { color: #fff; background: rgba(0,0,0,0.22); border-bottom-color: #fff; font-weight: 600; }
 /* read view of a card */
 .read-view { display: grid; gap: 4px; }
 .read-section { padding: 10px 0; border-bottom: 1px solid var(--line); }

@@ -1,25 +1,46 @@
 import { useEffect, useRef, useState } from 'react';
-import { TUTORIAL_SEEN_KEY, TUTORIAL_STEPS } from '../tutorial';
+import { ADVANCED_STEPS, BASIC_STEPS, TUTORIAL_SEEN_KEY, type TutorialStep } from '../tutorial';
 import { useIsTouch } from '../useMedia';
 
-/** Multi-page tutorial shown on top of the app. */
+type Part = 'basic' | 'checkpoint' | 'advanced';
+
+/**
+ * Multi-page tutorial shown on top of the app. The basics come first; after them a page asks whether
+ * to carry on to the advanced tutorial or stop there. The tabs at the top jump between the two.
+ */
 export function TutorialDialog({ onClose }: { onClose: () => void }) {
+  const [part, setPart] = useState<Part>('basic');
   const [i, setI] = useState(0);
   const isTouch = useIsTouch();
-  const step = TUTORIAL_STEPS[i];
-  const last = i === TUTORIAL_STEPS.length - 1;
   const touchStart = useRef<number | null>(null);
+  const steps = part === 'advanced' ? ADVANCED_STEPS : BASIC_STEPS;
+  const step: TutorialStep | undefined = part === 'checkpoint' ? undefined : steps[i];
 
   const close = () => {
     localStorage.setItem(TUTORIAL_SEEN_KEY, '1');
     onClose();
   };
-  const go = (n: number) => setI(Math.max(0, Math.min(TUTORIAL_STEPS.length - 1, n)));
+  const open = (p: Part, n = 0) => {
+    setPart(p);
+    setI(n);
+  };
+  const next = () => {
+    if (part === 'checkpoint') open('advanced');
+    else if (i < steps.length - 1) setI(i + 1);
+    else if (part === 'basic') open('checkpoint');
+    else close();
+  };
+  const back = () => {
+    if (part === 'checkpoint') open('basic', BASIC_STEPS.length - 1);
+    else if (i > 0) setI(i - 1);
+    else if (part === 'advanced') open('checkpoint');
+  };
+  const atStart = part === 'basic' && i === 0;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'ArrowRight') go(i + 1);
-      else if (e.key === 'ArrowLeft') go(i - 1);
+      if (e.key === 'ArrowRight' && part !== 'checkpoint' && !(part === 'advanced' && i === steps.length - 1)) next();
+      else if (e.key === 'ArrowLeft' && !atStart) back();
       else if (e.key === 'Escape') close();
     };
     window.addEventListener('keydown', onKey);
@@ -36,48 +57,89 @@ export function TutorialDialog({ onClose }: { onClose: () => void }) {
         onTouchEnd={(e) => {
           if (touchStart.current == null) return;
           const dx = e.changedTouches[0].clientX - touchStart.current;
-          if (Math.abs(dx) > 60) go(i + (dx < 0 ? 1 : -1)); // swipe between pages
+          if (Math.abs(dx) > 60 && part !== 'checkpoint') {
+            if (dx < 0 && !(part === 'advanced' && i === steps.length - 1)) next();
+            else if (dx > 0 && !atStart) back();
+          }
           touchStart.current = null;
         }}
       >
         <div className="tutorial-head">
-          <span className="muted small">
-            Tutorial · {i + 1} of {TUTORIAL_STEPS.length}
-          </span>
+          <div className="tutorial-parts" role="tablist" aria-label="Tutorial part">
+            <button role="tab" aria-selected={part !== 'advanced'} className={part !== 'advanced' ? 'on' : ''} onClick={() => open('basic')}>
+              Basics
+            </button>
+            <button role="tab" aria-selected={part === 'advanced'} className={part === 'advanced' ? 'on' : ''} onClick={() => open('advanced')}>
+              Advanced
+            </button>
+          </div>
+          {step && (
+            <span className="muted small">
+              {i + 1} of {steps.length}
+            </span>
+          )}
+          <span className="spacer" />
           <button className="icon" onClick={close} aria-label="Close tutorial">
             ✕
           </button>
         </div>
-        {step.image && (
-          <div className="tutorial-shot">
-            <img src={`${import.meta.env.BASE_URL}tutorial/${step.image}`} alt={step.title} />
+
+        {step ? (
+          <>
+            {step.image && (
+              <div className="tutorial-shot">
+                <img src={`${import.meta.env.BASE_URL}tutorial/${step.image}`} alt={step.title} />
+              </div>
+            )}
+            <h2>{step.title}</h2>
+            {step.body.map((p) => (
+              <p key={p}>{p}</p>
+            ))}
+            {isTouch && step.touch && <p className="tutorial-touch">👆 {step.touch}</p>}
+
+            <div className="tutorial-dots">
+              {steps.map((s, n) => (
+                <button key={s.id} className={'dot' + (n === i ? ' on' : '')} onClick={() => setI(n)} aria-label={`Go to page ${n + 1}: ${s.title}`} />
+              ))}
+            </div>
+          </>
+        ) : (
+          <div className="tutorial-checkpoint">
+            <div className="tutorial-checkpoint-icon" aria-hidden="true">
+              🎉
+            </div>
+            <h2>That's the basics</h2>
+            <p>You can now add cards, connect people, arrange the tree, add your own sections and fields, and set your preferences.</p>
+            <p>
+              <strong>View the advanced tutorial?</strong> It covers the rest: reading a card, cards from photos, immediate family, jobs, section
+              templates, documents and pictures, working together, signing in, and saving and backups.
+            </p>
+            <p className="muted small">You can open the tutorial again at any time with "❔ View tutorial" at the top.</p>
           </div>
         )}
-        <h2>{step.title}</h2>
-        {step.body.map((p) => (
-          <p key={p}>{p}</p>
-        ))}
-        {isTouch && step.touch && <p className="tutorial-touch">👆 {step.touch}</p>}
 
-        <div className="tutorial-dots">
-          {TUTORIAL_STEPS.map((s, n) => (
-            <button
-              key={s.id}
-              className={'dot' + (n === i ? ' on' : '')}
-              onClick={() => go(n)}
-              aria-label={`Go to page ${n + 1}: ${s.title}`}
-            />
-          ))}
-        </div>
         <div className="modal-actions">
-          <button onClick={close} className="link">
-            Skip
-          </button>
-          <span className="spacer" />
-          {i > 0 && <button onClick={() => go(i - 1)}>← Back</button>}
-          <button className="primary" onClick={() => (last ? close() : go(i + 1))}>
-            {last ? 'Done' : 'Next →'}
-          </button>
+          {part === 'checkpoint' ? (
+            <>
+              <button onClick={back}>← Back</button>
+              <span className="spacer" />
+              <button onClick={close}>No thanks, finish</button>
+              <button className="primary" onClick={next}>
+                View advanced tutorial →
+              </button>
+            </>
+          ) : (
+            <>
+              <button onClick={close} className="link">
+                {part === 'advanced' ? 'Exit tutorial' : 'Skip'}
+              </button>
+              <span className="spacer" />
+              {!atStart && <button onClick={back}>← Back</button>}
+              <button className="primary" onClick={next}>
+                {part === 'advanced' && i === steps.length - 1 ? 'Done' : 'Next →'}
+              </button>
+            </>
+          )}
         </div>
       </div>
     </div>

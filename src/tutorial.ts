@@ -13,6 +13,8 @@ export interface TutorialStep {
   image?: string;
   /** Extra tips shown only on touch screens */
   touch?: string;
+  /** Shown only if they choose to carry on to the advanced tutorial */
+  advanced?: boolean;
 }
 
 export const TUTORIAL_STEPS: TutorialStep[] = [
@@ -33,32 +35,9 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     body: [
       'Click "+ New card" in the toolbar. A blank card appears in the middle of the screen and opens so you can fill it in.',
       'Every field is optional except gender (choose "Unknown" if you\'re not sure). Changes save automatically.',
+      'To open a card later, click it. Close it with ✕, or just click anywhere on the board.',
     ],
     touch: 'On a phone the toolbar shows just the icons: tap "+" to add a card.',
-  },
-  {
-    id: 'photo',
-    title: 'Create a card from a photo',
-    image: 'photo.jpg',
-    body: [
-      'Click "Advanced" at the top, then "📷 Card from photo", and choose a picture of a handwritten card or a record. The text is read on your device, and the photo is not saved. A handwriting reader reads each row; the first time, it downloads (about 90 MB), so use Wi-Fi if you can.',
-      'Write your card one of two ways: (A) with labels such as "Born: 12 March 1891", which are matched automatically, or (B) one item per row. Any other label, such as "Place of birth:", becomes a section. "Print blank cards" gives you a template.',
-      'Next, check where each row goes. Rows are outlined on the photo in the colour of their field. Tap a row, or use its dropdown, to move it to another field, a section, or "Don\'t use". Fix any misread text there too. If a row also shows "Other reading", that\'s how the second reader saw it: click "Use this instead" if it\'s closer.',
-      'Rows like "Wife: Emma Pagram (née Lewis)", "Father: …" or "Children: Tom and Ann" become cards of their own, connected to this person, with their gender worked out from the word used. If someone with that name is already on the board, it connects to that card instead. You can change this, or keep them as a note, when you check the details.',
-      'Finally, check the details and click "Create card".',
-    ],
-  },
-  {
-    id: 'details',
-    title: 'Fill in someone\'s details',
-    image: 'details.jpg',
-    body: [
-      'Click a card to open it. Edit first, middle and last names, maiden name, the name they were known as (a nickname, shown in quotes on the card), gender, and birth and death dates.',
-      'Dates can be partial (just a year, or a month and year). Tick "est." if a date is estimated: it shows as "c. 1890".',
-      'Use the "✎ Edit / 👁 Read" tabs just below the card\'s name and picture to change how the card looks. Read shows everything filled in as plain text, with nothing to type into by mistake; click a relative\'s name to open their card, or a picture to see it larger. Cards you open next keep the view you chose.',
-      'Close the card with ✕, or just click anywhere on the board. Removing anything (a field, a section, a document or a person) always asks "Are you sure?" first.',
-    ],
-    touch: 'On a tablet or phone, tapping a card opens it as a full page. Tap "← Back to tree" when you\'re done.',
   },
   {
     id: 'connect',
@@ -82,75 +61,13 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     touch: 'A quick tap opens a card. Press and move your finger to drag it.',
   },
   {
-    id: 'family',
-    title: 'See someone\'s immediate family',
-    image: 'family.jpg',
-    body: [
-      'Open a card to see "Immediate family": parents, partners, siblings and half-siblings, children, grandparents, aunts and uncles, nieces and nephews. These are worked out automatically from the connections.',
-      'Click a name to jump to that person.',
-      'Parents, partners and children are direct connections: click ✎ next to one to change it (e.g. add a marriage date), or ✕ to remove the connection. You\'re asked "Are you sure?" first, and both cards stay on the board. Siblings, grandparents and the rest change when you change those connections.',
-    ],
-  },
-  {
-    id: 'jobs',
-    title: 'Add jobs',
-    image: 'jobs.jpg',
-    body: [
-      'Open a card, expand "Jobs" and click "+ Add job". Start and end dates are optional and can be estimated.',
-      'Job titles already used on the board (such as Seamstress or Coal miner) appear in a list to keep things consistent. If it isn\'t there, just type a new one.',
-    ],
-  },
-  {
     id: 'sections',
     title: 'Add your own sections and fields',
     image: 'sections.jpg',
     body: [
-      'Near the bottom of an open card, click "+ Add section". Choose "Blank section" or one of the board\'s templates (see the next page). Pick a title already used on the board, or type a new one. A new section is only kept once it has a title or a field. To remove a section, click ⋯ at its top right.',
+      'Near the bottom of an open card, click "+ Add section". Choose "Blank section" or one of the board\'s templates (the advanced tutorial explains templates). Pick a title already used on the board, or type a new one. A new section is only kept once it has a title or a field. To remove a section, click ⋯ at its top right.',
       'Click "+ Add field" in a section to add a field: give it a label (for example "Regiment") and choose a type: short text, paragraph, date, photo, or attachment (a file).',
       'For photo and attachment fields, choose a photo or document already on the card, or upload a new one. Click ✎ to rename, retype, reorder or remove a field.',
-    ],
-  },
-  {
-    id: 'templates',
-    title: 'Section templates',
-    image: 'templates.jpg',
-    body: [
-      'Click ⋯ at the top right of a section, then "Save as template", to save its title and fields (not what\'s typed in them) as a template. Next time you click "+ Add section" on any card, choose the template to get the same fields. Sections from a template show a 📋 template tag.',
-      'Changing a section afterwards doesn\'t change its template. To change the template too, choose ⋯ then "Update template". You\'ll see what changes, then choose: update every card that uses it, or only sections added from now on.',
-      'When every card is updated, renamed titles and labels are renamed everywhere and new fields are added. A removed field is only removed where it\'s empty; cards that have something filled in keep it.',
-      'To edit, create or delete templates, click "Advanced" at the top, then "Templates & backups". A full backup is saved automatically before every template update. Restore one from the Backups tab there.',
-    ],
-  },
-  {
-    id: 'attachments',
-    title: 'Documents and profile pictures',
-    image: 'attachments.jpg',
-    body: [
-      '"Documents" is always the last section on a card. It gathers every photo and file on the card, including ones added through a section\'s fields, and lists every place each one is used (one file can be used in several sections): click a place to jump to it. Use the All / Images / Files buttons to show just photos or just other files.',
-      'Upload photos, certificates, newspaper clippings, PDFs or Word documents straight into it too (up to 20 MB each; large photos are shrunk automatically). An attachment field in a section can hold a photo or a file: pick one already on the card or upload a new one. Give each one a name, an optional date (can be estimated) and an optional description. To list it under this card\'s own sections, click "+ Section" and pick one, or "New section…" to add a section to the card. A document can be in several sections, and ✕ on a section takes it out again. Then click Done. Cards with documents show a 📎. Don\'t have a copy yet? Click "Record without file" to note it: it shows an orange ! until you click "📎 Add file" on it and upload the scan or photo.',
-      'Click a picture (or "👁 Preview") to see the file larger, without leaving the card: photos, PDFs, text, audio and video show there, and anything else can be downloaded.',
-      'To change a document\'s name, date, sections, description or icon (shown when there\'s no picture, e.g. 📜 for a certificate), click "✎ Edit". To swap the file for a better scan, click "⇄ Replace file…" there: the name, date, sections and description stay, and every card using it gets the new file. Nothing is saved until you click Done; Cancel undoes your changes. If you try to close the card before finishing, it scrolls to the document and outlines it in red.',
-      'A document can be shared between cards, e.g. a marriage certificate kept on the husband\'s card and used on the wife\'s. On the wife\'s card, click "+ From another person" in Documents, or choose "Document from another person…" in an attachment or photo field, then pick the person and the document. It isn\'t uploaded again: it shows "🔗 From …" on her card and "🔗 Also on …" on his, and a change to its name, date, description or file shows on both. Removing it from her card leaves his untouched.',
-      'Click "Use as profile picture" on an image, or click the round photo at the top to upload a new one.',
-    ],
-  },
-  {
-    id: 'together',
-    title: 'Work together',
-    image: 'together.jpg',
-    body: [
-      'Everyone in the family shares one tree. Whoever is working on it right now appears at the top right. You\'ll see their cursor as they move around the board. When they open a card, their cursor is replaced by a coloured outline with their initials on that card, and the field they\'re typing in is highlighted.',
-      'Changes appear for everyone as they\'re made. If your internet connection drops, the screen is paused behind a "Waiting to reconnect…" notice until you\'re back online, so no change gets lost. Keep the page open; anything you\'d already changed is saved once you reconnect.',
-    ],
-  },
-  {
-    id: 'signin',
-    title: 'Signing in',
-    image: 'signin.jpg',
-    body: [
-      'Sign in with your name (for example "Sam Taylor") or username ("sam.taylor") and your password.',
-      'Leave "Remember me on this device" ticked on your own computer or tablet to stay signed in. Untick it on a shared computer: you\'ll be signed out when the browser closes.',
-      'Forgot your password? Contact your system administrator to reset it. To sign out, click "You" at the top right, then "Sign out".',
     ],
   },
   {
@@ -165,7 +82,102 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     ],
   },
   {
+    id: 'details',
+    advanced: true,
+    title: 'Fill in someone\'s details',
+    image: 'details.jpg',
+    body: [
+      'Click a card to open it. Edit first, middle and last names, maiden name, the name they were known as (a nickname, shown in quotes on the card), gender, and birth and death dates.',
+      'Dates can be partial (just a year, or a month and year). Tick "est." if a date is estimated: it shows as "c. 1890".',
+      'Use the "✎ Edit / 👁 Read" tabs just below the card\'s name and picture to change how the card looks. Read shows everything filled in as plain text, with nothing to type into by mistake; click a relative\'s name to open their card, or a picture to see it larger. Cards you open next keep the view you chose.',
+      'Close the card with ✕, or just click anywhere on the board. Removing anything (a field, a section, a document or a person) always asks "Are you sure?" first.',
+    ],
+    touch: 'On a tablet or phone, tapping a card opens it as a full page. Tap "← Back to tree" when you\'re done.',
+  },
+  {
+    id: 'photo',
+    advanced: true,
+    title: 'Create a card from a photo',
+    image: 'photo.jpg',
+    body: [
+      'Click "Advanced" at the top, then "📷 Card from photo", and choose a picture of a handwritten card or a record. The text is read on your device, and the photo is not saved. A handwriting reader reads each row; the first time, it downloads (about 90 MB), so use Wi-Fi if you can.',
+      'Write your card one of two ways: (A) with labels such as "Born: 12 March 1891", which are matched automatically, or (B) one item per row. Any other label, such as "Place of birth:", becomes a section. "Print blank cards" gives you a template.',
+      'Next, check where each row goes. Rows are outlined on the photo in the colour of their field. Tap a row, or use its dropdown, to move it to another field, a section, or "Don\'t use". Fix any misread text there too. If a row also shows "Other reading", that\'s how the second reader saw it: click "Use this instead" if it\'s closer.',
+      'Rows like "Wife: Emma Pagram (née Lewis)", "Father: …" or "Children: Tom and Ann" become cards of their own, connected to this person, with their gender worked out from the word used. If someone with that name is already on the board, it connects to that card instead. You can change this, or keep them as a note, when you check the details.',
+      'Finally, check the details and click "Create card".',
+    ],
+  },
+  {
+    id: 'family',
+    advanced: true,
+    title: 'See someone\'s immediate family',
+    image: 'family.jpg',
+    body: [
+      'Open a card to see "Immediate family": parents, partners, siblings and half-siblings, children, grandparents, aunts and uncles, nieces and nephews. These are worked out automatically from the connections.',
+      'Click a name to jump to that person.',
+      'Parents, partners and children are direct connections: click ✎ next to one to change it (e.g. add a marriage date), or ✕ to remove the connection. You\'re asked "Are you sure?" first, and both cards stay on the board. Siblings, grandparents and the rest change when you change those connections.',
+    ],
+  },
+  {
+    id: 'jobs',
+    advanced: true,
+    title: 'Add jobs',
+    image: 'jobs.jpg',
+    body: [
+      'Open a card, expand "Jobs" and click "+ Add job". Start and end dates are optional and can be estimated.',
+      'Job titles already used on the board (such as Seamstress or Coal miner) appear in a list to keep things consistent. If it isn\'t there, just type a new one.',
+    ],
+  },
+  {
+    id: 'templates',
+    advanced: true,
+    title: 'Section templates',
+    image: 'templates.jpg',
+    body: [
+      'Click ⋯ at the top right of a section, then "Save as template", to save its title and fields (not what\'s typed in them) as a template. Next time you click "+ Add section" on any card, choose the template to get the same fields. Sections from a template show a 📋 template tag.',
+      'Changing a section afterwards doesn\'t change its template. To change the template too, choose ⋯ then "Update template". You\'ll see what changes, then choose: update every card that uses it, or only sections added from now on.',
+      'When every card is updated, renamed titles and labels are renamed everywhere and new fields are added. A removed field is only removed where it\'s empty; cards that have something filled in keep it.',
+      'To edit, create or delete templates, click "Advanced" at the top, then "Templates & backups". A full backup is saved automatically before every template update. Restore one from the Backups tab there.',
+    ],
+  },
+  {
+    id: 'attachments',
+    advanced: true,
+    title: 'Documents and profile pictures',
+    image: 'attachments.jpg',
+    body: [
+      '"Documents" is always the last section on a card. It gathers every photo and file on the card, including ones added through a section\'s fields, and lists every place each one is used (one file can be used in several sections): click a place to jump to it. Use the All / Images / Files buttons to show just photos or just other files.',
+      'Upload photos, certificates, newspaper clippings, PDFs or Word documents straight into it too (up to 20 MB each; large photos are shrunk automatically). An attachment field in a section can hold a photo or a file: pick one already on the card or upload a new one. Give each one a name, an optional date (can be estimated) and an optional description. To list it under this card\'s own sections, click "+ Section" and pick one, or "New section…" to add a section to the card. A document can be in several sections, and ✕ on a section takes it out again. Then click Done. Cards with documents show a 📎. Don\'t have a copy yet? Click "Record without file" to note it: it shows an orange ! until you click "📎 Add file" on it and upload the scan or photo.',
+      'Click a picture (or "👁 Preview") to see the file larger, without leaving the card: photos, PDFs, text, audio and video show there, and anything else can be downloaded.',
+      'To change a document\'s name, date, sections, description or icon (shown when there\'s no picture, e.g. 📜 for a certificate), click "✎ Edit". To swap the file for a better scan, click "⇄ Replace file…" there: the name, date, sections and description stay, and every card using it gets the new file. Nothing is saved until you click Done; Cancel undoes your changes. If you try to close the card before finishing, it scrolls to the document and outlines it in red.',
+      'A document can be shared between cards, e.g. a marriage certificate kept on the husband\'s card and used on the wife\'s. On the wife\'s card, click "+ From another person" in Documents, or choose "Document from another person…" in an attachment or photo field, then pick the person and the document. It isn\'t uploaded again: it shows "🔗 From …" on her card and "🔗 Also on …" on his, and a change to its name, date, description or file shows on both. Removing it from her card leaves his untouched.',
+      'Click "Use as profile picture" on an image, or click the round photo at the top to upload a new one.',
+    ],
+  },
+  {
+    id: 'together',
+    advanced: true,
+    title: 'Work together',
+    image: 'together.jpg',
+    body: [
+      'Everyone in the family shares one tree. Whoever is working on it right now appears at the top right. You\'ll see their cursor as they move around the board. When they open a card, their cursor is replaced by a coloured outline with their initials on that card, and the field they\'re typing in is highlighted.',
+      'Changes appear for everyone as they\'re made. If your internet connection drops, the screen is paused behind a "Waiting to reconnect…" notice until you\'re back online, so no change gets lost. Keep the page open; anything you\'d already changed is saved once you reconnect.',
+    ],
+  },
+  {
+    id: 'signin',
+    advanced: true,
+    title: 'Signing in',
+    image: 'signin.jpg',
+    body: [
+      'Sign in with your name (for example "Sam Taylor") or username ("sam.taylor") and your password.',
+      'Leave "Remember me on this device" ticked on your own computer or tablet to stay signed in. Untick it on a shared computer: you\'ll be signed out when the browser closes.',
+      'Forgot your password? Contact your system administrator to reset it. To sign out, click "You" at the top right, then "Sign out".',
+    ],
+  },
+  {
     id: 'saving',
+    advanced: true,
     title: 'Saving and backups',
     image: 'saving.jpg',
     body: [
@@ -175,5 +187,8 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     ],
   },
 ];
+
+export const BASIC_STEPS = TUTORIAL_STEPS.filter((s) => !s.advanced);
+export const ADVANCED_STEPS = TUTORIAL_STEPS.filter((s) => s.advanced);
 
 export const TUTORIAL_SEEN_KEY = 'ft-tutorial-seen';
