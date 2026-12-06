@@ -103,6 +103,8 @@ async function capture() {
   await makeCard(browser, cardImg);
   await page.click('.adv-menu > button');
   await page.click('.adv-menu-list button:has-text("Card from photo")');
+  // first time: the download notice (Wi-Fi) before the photo can be chosen
+  if (await page.locator('.download-notice').count()) await page.click('.photo-import button:has-text("Continue")');
   await page.setInputFiles('.modal input[type=file]', cardImg);
   await page.waitForSelector('.map-row', { timeout: 120000 });
   await page.locator('.row-box').nth(1).click();

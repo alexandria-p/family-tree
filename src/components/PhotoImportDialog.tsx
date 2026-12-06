@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { useBoard } from '../context';
 import { allSectionTitles, displayName, formatDate } from '../model';
 import { sanitizeUpload } from '../images';
@@ -18,8 +18,13 @@ import {
 } from '../ocr';
 import type { Gender } from '../types';
 import { FuzzyDateInput } from './FuzzyDateInput';
+import { loadHandwritingReader, READER_DOWNLOAD_MB, readerDownloadedHere, readerState } from '../handwriting';
 
-type Step = 'pick' | 'match' | 'check';
+/** "Don't show this again" on the download notice (this device only: the download is per device too). */
+const WARNED_KEY = 'ft-handwriting-download-ok';
+const needsDownloadNotice = () => !readerDownloadedHere() && localStorage.getItem(WARNED_KEY) !== '1';
+
+type Step = 'download' | 'pick' | 'match' | 'check';
 
 /** One colour per kind of field, used for the row outlines on the photo. */
 function targetColor(t: Target): string {
@@ -43,7 +48,18 @@ const targetLabel = (t: Target) =>
 export function PhotoImportDialog({ onCreate, onClose }: { onCreate: (r: ParsedRecord) => void; onClose: () => void }) {
   const { tree } = useBoard();
   const input = useRef<HTMLInputElement>(null);
-  const [step, setStep] = useState<Step>('pick');
+  // The first time, explain the download (and suggest Wi-Fi) before anything is fetched
+  const [step, setStep] = useState<Step>(() => (needsDownloadNotice() ? 'download' : 'pick'));
+  const [dontShow, setDontShow] = useState(false);
+  const reader = useSyncExternalStore(readerState.subscribe, readerState.get);
+  // start loading the reader while the photo is being chosen, unless the notice is still to be read
+  useEffect(() => {
+    if (step !== 'download') loadHandwritingReader().catch(() => {});
+  }, [step]);
+  const acceptDownload = () => {
+    if (dontShow) localStorage.setItem(WARNED_KEY, '1');
+    setStep('pick');
+  };
   const [image, setImage] = useState<{ url: string; w: number; h: number } | null>(null);
   /** the part of the photo shown: the card, once it's been found */
   const [view, setView] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
@@ -152,16 +168,39 @@ export function PhotoImportDialog({ onCreate, onClose }: { onCreate: (r: ParsedR
     <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="modal wide photo-import">
         <h2>New card from a photo</h2>
-        <ol className="steps">
+        <ol className="steps" hidden={step === 'download'}>
           <li className={step === 'pick' ? 'on' : ''}>1. Choose photo</li>
           <li className={step === 'match' ? 'on' : ''}>2. Match rows to fields</li>
           <li className={step === 'check' ? 'on' : ''}>3. Check details</li>
         </ol>
         <input ref={input} type="file" accept="image/*" hidden onChange={(e) => pick(e.target.files?.[0])} />
 
+        {step === 'download' && (
+          <div className="download-notice">
+            <div className="download-icon" aria-hidden="true">
+              📶
+            </div>
+            <div>
+              <h3>Use Wi-Fi if you can</h3>
+              <p>
+                To read handwriting, this needs to download a text reader to your device first: about {READER_DOWNLOAD_MB} MB, the first
+                time only. After that it's kept on this device and starts quickly.
+              </p>
+              <p className="muted small">
+                Everything is read on your device: the photo and its text aren't sent anywhere. If you'd rather not download it now,
+                click Cancel.
+              </p>
+              <label className="check">
+                <input type="checkbox" checked={dontShow} onChange={(e) => setDontShow(e.target.checked)} /> Don't show this again
+              </label>
+            </div>
+          </div>
+        )}
+
         {step === 'pick' && (
           <div className="ocr-layout">
             <div>
+              <ReaderStatus status={reader.status} p={reader.p} />
               <button className="dropzone" onClick={() => input.current?.click()}>
                 📷 Choose photo
               </button>
@@ -232,10 +271,17 @@ export function PhotoImportDialog({ onCreate, onClose }: { onCreate: (r: ParsedR
               {progress && (
                 <div className="progress">
                   <div className="bar" style={{ width: `${Math.round(progress.p * 100)}%` }} />
-                  <span>
+                  <span className="progress-label">
+                    <span className="spinner small-spinner" aria-hidden="true" />
                     {progressLabel(progress.status)}… {Math.round(progress.p * 100)}%
                   </span>
                 </div>
+              )}
+              {progress?.status === 'loading handwriting reader' && (
+                <p className="muted small">
+                  The handwriting reader is loading. The first time takes a little longer (it downloads about {READER_DOWNLOAD_MB} MB);
+                  after that it's quick.
+                </p>
               )}
               {!progress && (
                 <button className="link" onClick={() => input.current?.click()}>
@@ -451,6 +497,11 @@ export function PhotoImportDialog({ onCreate, onClose }: { onCreate: (r: ParsedR
         <div className="modal-actions">
           <button onClick={onClose}>Cancel</button>
           <span className="spacer" />
+          {step === 'download' && (
+            <button className="primary" onClick={acceptDownload}>
+              Continue
+            </button>
+          )}
           {step === 'match' && <button onClick={() => setStep('pick')}>← Back</button>}
           {step === 'check' && rows.length > 0 && <button onClick={() => setStep('match')}>← Back to rows</button>}
           {step === 'pick' && (
@@ -524,7 +575,25 @@ function FormatGuide() {
 function progressLabel(status: string): string {
   if (status === 'preparing photo') return 'Finding the card';
   if (status === 'recognizing text') return 'Finding the rows of writing';
-  if (status === 'loading handwriting reader') return 'Loading the handwriting reader (first time only)';
+  if (status === 'loading handwriting reader') return 'Loading the handwriting reader';
   if (status === 'reading handwriting') return 'Reading the handwriting';
   return 'Loading text reader';
+}
+
+/** While a photo is being chosen: whether the handwriting reader is still loading. */
+function ReaderStatus({ status, p }: { status: string; p: number }) {
+  if (status === 'loading')
+    return (
+      <div className="reader-status" role="status">
+        <span className="spinner small-spinner" aria-hidden="true" />
+        <span>
+          Loading the handwriting reader… {Math.round(p * 100)}%
+          <span className="muted small"> The first time takes a little longer. You can choose your photo meanwhile.</span>
+        </span>
+      </div>
+    );
+  if (status === 'ready') return <div className="reader-status ready muted small">✓ Handwriting reader ready</div>;
+  if (status === 'failed')
+    return <div className="reader-status muted small">The handwriting reader couldn't load; the basic text reader will be used.</div>;
+  return null;
 }

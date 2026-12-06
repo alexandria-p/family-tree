@@ -575,3 +575,19 @@ button.link.read-person { font-size: inherit; padding: 0; }
 .read-people { display: grid; gap: 2px; }
 button.link.read-person { min-height: 0; line-height: inherit; text-align: left; }
 .profile-img.read-only { display: grid; place-items: center; border-style: solid; cursor: default; font-size: 26px; color: var(--muted); overflow: hidden; }
+/* "Card from photo": first-time download notice and the reader's loading state */
+.download-notice { display: flex; gap: 16px; align-items: flex-start; padding: 8px 4px; max-width: 620px; }
+.download-icon { font-size: 34px; line-height: 1; }
+.download-notice h3 { margin: 0 0 6px; }
+.download-notice p { margin: 0 0 10px; }
+.spinner.small-spinner { width: 16px; height: 16px; border-width: 2px; border-color: #e9dcc5; border-top-color: var(--accent); display: inline-block; vertical-align: -3px; }
+.reader-status { display: flex; gap: 8px; align-items: flex-start; margin: 0 0 10px; font-size: 14px; }
+.reader-status.ready { color: #2f9e44; }
+.progress-label { display: inline-flex; gap: 6px; align-items: center; }
+/* read view: labels and values line up */
+.read-facts > div { grid-template-columns: 9.5em 1fr; align-items: start; }
+.read-facts dt, .read-facts dd { line-height: 1.45; }
+.read-facts dt { padding-top: 3px; }
+.read-facts .read-doc { align-items: flex-start; padding: 0; }
+.read-list { list-style: none; padding-left: 0; }
+.read-facts dd .doc-name { line-height: 1.3; }

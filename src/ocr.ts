@@ -98,6 +98,8 @@ export async function recognizeRows(
  * than Tesseract. Its reading replaces Tesseract's when it looks like writing. If the reader can't load (very old
  * browser), Tesseract's readings stay.
  */
+const PRINTED_CONFIDENCE = 80;
+
 async function rereadHandwriting(photoBlob: Blob, rows: OcrRow[], onProgress?: (p: number, status: string) => void) {
   if (!rows.length) return;
   try {
@@ -108,6 +110,9 @@ async function rereadHandwriting(photoBlob: Blob, rows: OcrRow[], onProgress?: (
     try {
       for (let i = 0; i < rows.length; i++) {
         onProgress?.(i / rows.length, 'reading handwriting');
+        // Printed or typed rows come back from Tesseract with high confidence (90+; handwriting rarely passes
+        // 60) and TrOCR, which only knows handwriting, tends to read them worse: keep those as they are.
+        if (rows[i].confidence >= PRINTED_CONFIDENCE) continue;
         const cut = cutRow(photo, rows[i].bbox);
         const clean = cleanRow(cut.rgba, cut.w, cut.h);
         if (!clean) continue;

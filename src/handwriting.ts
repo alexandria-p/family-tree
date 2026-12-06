@@ -17,8 +17,38 @@ export type ReadLine = (rgb: Uint8ClampedArray, w: number, h: number) => Promise
 
 let loading: Promise<ReadLine> | null = null;
 
+/** Approximate size of the first download (model + runtime), as told to people before it starts. */
+export const READER_DOWNLOAD_MB = 90;
+const READY_KEY = 'ft-handwriting-reader-ready';
+
+export type ReaderState = { status: 'idle' | 'loading' | 'ready' | 'failed'; p: number };
+let state: ReaderState = { status: 'idle', p: 0 };
+const listeners = new Set<() => void>();
+const setState = (s: ReaderState) => {
+  state = s;
+  listeners.forEach((l) => l());
+};
+/** For React (useSyncExternalStore): whether the reader is loading, and how far. */
+export const readerState = {
+  subscribe: (l: () => void) => (listeners.add(l), () => void listeners.delete(l)),
+  get: () => state,
+};
+
+/** True once the reader has been downloaded on this device (the browser keeps it, so it loads quickly). */
+export const readerDownloadedHere = () => localStorage.getItem(READY_KEY) === '1';
+
 /** Load the reader once per page. `onProgress` gets 0..1 while the model downloads (the first time only). */
 export function loadHandwritingReader(onProgress?: (p: number) => void): Promise<ReadLine> {
+  const progressTo = (p: number) => {
+    setState({ status: 'loading', p });
+    onProgress?.(p);
+  };
+  if (state.status !== 'ready') setState({ status: 'loading', p: state.p });
+  if (loading && onProgress) {
+    // someone else started it (e.g. while the photo was being chosen): follow along
+    const off = readerState.subscribe(() => onProgress(state.p));
+    loading.finally(off);
+  }
   loading ??= (async () => {
     const { pipeline, env, RawImage } = await import('@huggingface/transformers');
     const base = import.meta.env.BASE_URL;
@@ -37,15 +67,20 @@ export function loadHandwritingReader(onProgress?: (p: number) => void): Promise
         sizes.set(e.file, { loaded: e.loaded ?? 0, total: e.total });
         let loaded = 0, total = 0;
         for (const s of sizes.values()) (loaded += s.loaded), (total += s.total);
-        onProgress?.(total ? loaded / total : 0);
+        progressTo(total ? loaded / total : 0);
       },
     });
+    localStorage.setItem(READY_KEY, '1');
+    setState({ status: 'ready', p: 1 });
     return async (rgb, w, h) => {
       const out = (await read(new RawImage(rgb, w, h, 3), { max_new_tokens: 48 })) as { generated_text: string }[];
       return out[0]?.generated_text ?? '';
     };
   })();
-  loading.catch(() => (loading = null)); // let a later photo try again
+  loading.catch(() => {
+    loading = null; // let a later photo try again
+    setState({ status: 'failed', p: 0 });
+  });
   return loading;
 }
 
