@@ -35,9 +35,9 @@ import {
   uid,
   unionEdgeLabel,
 } from './model';
-import { backupNow, exportTree, importTree, storage } from './storage';
+import { backupNow, exportTree, flushRetiredFiles, importTree, retireFileIds, storage } from './storage';
 import { applyDiff, applyList, diffList, diffTrees, isEmptyDiff, loadTree, saveDiff, type CloudTree } from './cloud';
-import { confirmAction } from './components/ConfirmDialog';
+import { confirmAction, tellUser } from './components/ConfirmDialog';
 import { LocalCardsOffer } from './components/LocalCardsOffer';
 import type { EdgeRoute, ParentLink, Person, Relationship, Tree, Union } from './types';
 import type { ParsedRecord } from './ocr';
@@ -49,6 +49,7 @@ import { PhotoImportDialog } from './components/PhotoImportDialog';
 import { ProfileDialog } from './components/ProfileDialog';
 import { TutorialDialog } from './components/TutorialDialog';
 import { StorageWarning } from './components/StorageWarning';
+import { entryFor, mergeEntries, pushEntry, restore, stillAsLeft, typingIn, UNDO_MAX_AGE_MS, type UndoEntry } from './undo';
 import { TemplatesDialog } from './components/TemplatesDialog';
 import { ConfirmHost } from './components/ConfirmDialog';
 import { AdvancedMenu } from './components/AdvancedMenu';
@@ -116,6 +117,53 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
     dirty.current = true;
     setSave((s) => (s.status === 'saving' ? s : { ...s, status: 'dirty' }));
   }, []);
+
+  // ---------- undo / redo (own changes only) ----------
+  const history = useRef<UndoEntry[]>([]);
+  const future = useRef<UndoEntry[]>([]);
+  /** undefined: not grouping; null: grouping, nothing yet; entry: grouping */
+  const grouping = useRef<UndoEntry | null | undefined>(undefined);
+  const dragging = useRef(false);
+  const [undoable, setUndoable] = useState({ undo: false, redo: false });
+  const syncUndo = useCallback(() => setUndoable({ undo: history.current.length > 0, redo: future.current.length > 0 }), []);
+  const remember = useCallback(
+    (e: UndoEntry) => {
+      history.current = pushEntry(history.current, e);
+      future.current = [];
+      syncUndo();
+    },
+    [syncUndo],
+  );
+  /** Our own change, remembered so it can be undone. */
+  const commitMine = useCallback(
+    (prev: Tree, next: Tree) => {
+      const e = entryFor(prev, next);
+      if (e) {
+        e.merge = dragging.current ? 'drag' : typingIn();
+        if (grouping.current !== undefined) grouping.current = grouping.current ? mergeEntries(grouping.current, e) : e;
+        else remember(e);
+      }
+      commit(next);
+    },
+    [commit, remember],
+  );
+  /** Several changes made as one undo step. */
+  const asOneStep = useCallback(
+    (fn: () => void) => {
+      const outer = grouping.current !== undefined;
+      if (!outer) grouping.current = null;
+      try {
+        fn();
+      } finally {
+        if (!outer) {
+          const g = grouping.current;
+          grouping.current = undefined;
+          if (g) remember(g);
+        }
+      }
+    },
+    [remember],
+  );
 
   /** A collaborator's change: shown at once; they save it, so it also moves our saved baseline. */
   const applyBoth = useCallback(
@@ -305,20 +353,20 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
       if (readOnly || !cur?.people[id]) return;
       const p = structuredClone(cur.people[id]);
       fn(p);
-      commit({ ...cur, people: { ...cur.people, [id]: p } });
+      commitMine(cur, { ...cur, people: { ...cur.people, [id]: p } });
       share({ type: 'person', person: p });
     },
-    [commit, share, readOnly],
+    [commitMine, share, readOnly],
   );
 
   const addPerson = useCallback(
     (p: Person) => {
       if (readOnly) return;
       const cur = treeRef.current!;
-      commit({ ...cur, people: { ...cur.people, [p.id]: p } });
+      commitMine(cur, { ...cur, people: { ...cur.people, [p.id]: p } });
       share({ type: 'person', person: p });
     },
-    [commit, share, readOnly],
+    [commitMine, share, readOnly],
   );
 
   /** Change templates and/or several people at once (only changed people are sent to collaborators). */
@@ -331,10 +379,10 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
       const changed = Object.values(draft.people).filter((p) => cur.people[p.id] && JSON.stringify(p) !== JSON.stringify(cur.people[p.id]));
       const people = { ...cur.people };
       changed.forEach((p) => (people[p.id] = p));
-      commit({ ...cur, people, templates: draft.templates });
+      commitMine(cur, { ...cur, people, templates: draft.templates });
       share({ type: 'bulk', people: changed, templates: draft.templates ?? [] });
     },
-    [commit, share, readOnly],
+    [commitMine, share, readOnly],
   );
 
   const updateRelationships = useCallback(
@@ -362,11 +410,11 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
           next = { ...next, people: { ...cur.people, [movingId]: moved } };
         }
       }
-      commit(next);
+      commitMine(cur, next);
       share({ type: 'rels', ...d });
       if (moved) share({ type: 'person', person: moved });
     },
-    [commit, share, readOnly],
+    [commitMine, share, readOnly],
   );
 
   const updateRoute = useCallback(
@@ -394,16 +442,93 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
       const removedRels = cur.relationships.filter((r) => !relationships.includes(r)).map((r) => r.id);
       // documents also used on other cards move to one of those cards instead of being deleted
       const { changed, keepFiles } = adoptLinkedDocs(cur, id);
-      commit({ ...cur, people: { ...people, ...changed }, relationships });
+      commitMine(cur, { ...cur, people: { ...people, ...changed }, relationships });
       share({ type: 'person-delete', id });
       for (const person of Object.values(changed)) share({ type: 'person', person });
       if (removedRels.length) share({ type: 'rels', upsert: [], remove: removedRels });
-      victim?.documents.forEach((d) => docFileIds(d).forEach((f) => !keepFiles.has(f) && storage.deleteFile(f)));
+      // deleted for good later, so undoing this brings the files back too
+      retireFileIds((victim?.documents ?? []).flatMap(docFileIds).filter((f) => !keepFiles.has(f)));
       setOpenPersonId(null);
       updatePresence({ openPersonId: null, field: null });
     },
-    [commit, share, updatePresence, readOnly],
+    [commitMine, share, updatePresence, readOnly],
   );
+
+  const [flash, setFlash] = useState<string | null>(null);
+  const flashTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const showFlash = (text: string) => {
+    setFlash(text);
+    clearTimeout(flashTimer.current);
+    flashTimer.current = setTimeout(() => setFlash(null), 1600);
+  };
+
+  /** Undo (or redo) our last change, unless someone else has changed the same things since. */
+  const undoRedo = useCallback(
+    (dir: 'undo' | 'redo') => {
+      if (readOnly || !treeRef.current) return;
+      const fresh = (l: UndoEntry[]) => l.filter((e) => Date.now() - e.at < UNDO_MAX_AGE_MS);
+      history.current = fresh(history.current);
+      future.current = fresh(future.current);
+      const from = dir === 'undo' ? history : future;
+      const e = from.current[from.current.length - 1];
+      if (!e) return void syncUndo();
+      from.current = from.current.slice(0, -1);
+      const cur = treeRef.current;
+      if (!stillAsLeft(cur, dir === 'undo' ? e.after : e.before)) {
+        syncUndo();
+        void tellUser(
+          dir === 'undo' ? "That can't be undone" : "That can't be redone",
+          'Someone else has changed the same card or line since, so it has been left as they have it.',
+        );
+        return;
+      }
+      const next = restore(cur, dir === 'undo' ? e.before : e.after);
+      commit(next);
+      // files no longer used (an upload undone, a removal redone): deleted later, like any removal
+      const filesIn = (t: Tree) => new Set(Object.values(t.people).flatMap((p) => p.documents.flatMap(docFileIds)));
+      const still = filesIn(next);
+      retireFileIds([...filesIn(cur)].filter((f) => !still.has(f)));
+      const d = diffTrees(cur, next);
+      d.people.upsert.forEach((person) => share({ type: 'person', person }));
+      d.people.remove.forEach((id) => share({ type: 'person-delete', id }));
+      if (d.relationships.upsert.length || d.relationships.remove.length) share({ type: 'rels', ...d.relationships });
+      if (d.templates.upsert.length || d.templates.remove.length) share({ type: 'bulk', people: [], templates: next.templates ?? [] });
+      (dir === 'undo' ? future : history).current.push(e);
+      syncUndo();
+      setOpenPersonId((o) => (o && next.people[o] ? o : null));
+      showFlash(dir === 'undo' ? '↶ Undone' : '↷ Redone');
+    },
+    [readOnly, commit, share, syncUndo],
+  );
+
+  // Ctrl+Z / ⌘Z undo, Ctrl+Shift+Z / Ctrl+Y redo. Inside a text box the browser's own text undo is used.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const k = e.key.toLowerCase();
+      const redo = (k === 'z' && e.shiftKey) || (k === 'y' && !e.shiftKey);
+      if (k !== 'z' && !redo) return;
+      const el = document.activeElement as HTMLElement | null;
+      if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
+      if (document.querySelector('.modal-backdrop')) return; // a dialog is open
+      e.preventDefault();
+      undoRedo(redo ? 'redo' : 'undo');
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [undoRedo]);
+
+  // files removed by our changes are deleted for good once they can no longer be undone (and nothing uses them)
+  useEffect(() => {
+    const used = (id: string) => Object.values(treeRef.current?.people ?? {}).some((p) => p.documents.some((d) => d.fileId === id || d.thumbId === id));
+    const run = () => treeRef.current && void flushRetiredFiles(used, UNDO_MAX_AGE_MS + 5 * 60 * 1000);
+    const first = setTimeout(run, 20_000);
+    const t = setInterval(run, 5 * 60 * 1000);
+    return () => {
+      clearTimeout(first);
+      clearInterval(t);
+    };
+  }, []);
 
   const leaveGuard = useRef<(() => boolean) | null>(null);
   const openIdRef = useRef<string | null>(null);
@@ -537,13 +662,19 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
       const now = Date.now();
       if (now - lastDragSend.current < 60) return;
       lastDragSend.current = now;
-      dragged.forEach((n) => updatePerson(n.id, (p) => void (p.position = { ...n.position })));
+      dragging.current = true;
+      asOneStep(() => dragged.forEach((n) => updatePerson(n.id, (p) => void (p.position = { ...n.position }))));
+      dragging.current = false;
     },
-    [updatePerson],
+    [updatePerson, asOneStep],
   );
   const onNodeDragStop: OnNodeDrag<PersonNode> = useCallback(
-    (_e, _n, dragged) => dragged.forEach((n) => updatePerson(n.id, (p) => void (p.position = { ...n.position }))),
-    [updatePerson],
+    (_e, _n, dragged) => {
+      dragging.current = true;
+      asOneStep(() => dragged.forEach((n) => updatePerson(n.id, (p) => void (p.position = { ...n.position }))));
+      dragging.current = false;
+    },
+    [updatePerson, asOneStep],
   );
 
   const onConnect = useCallback((c: Connection) => {
@@ -649,9 +780,11 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
       }
       newPeople.push(other);
     }
-    addPerson(p);
-    newPeople.forEach(addPerson);
-    if (rels.length) updateRelationships((rs) => [...rs, ...rels], { place: false });
+    asOneStep(() => {
+      addPerson(p);
+      newPeople.forEach(addPerson);
+      if (rels.length) updateRelationships((rs) => [...rs, ...rels], { place: false });
+    });
     setPhotoOpen(false);
     openPerson(p.id);
   };
@@ -769,6 +902,16 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
             <button onClick={addBlank}>
               + <span className="label">New card</span>
             </button>
+            {!readOnly && (
+              <span className="undo-redo">
+                <button onClick={() => undoRedo('undo')} disabled={!undoable.undo} title="Undo (Ctrl+Z)" aria-label="Undo">
+                  ↶
+                </button>
+                <button onClick={() => undoRedo('redo')} disabled={!undoable.redo} title="Redo (Ctrl+Shift+Z)" aria-label="Redo">
+                  ↷
+                </button>
+              </span>
+            )}
             <span className="sep" />
             <AdvancedMenu
               items={[
@@ -790,6 +933,11 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
           </Panel>
 
           {cloud && <OfflineBanner link={link} />}
+          {flash && (
+            <Panel position="bottom-center" className="undo-flash" role="status">
+              {flash}
+            </Panel>
+          )}
 
           {cloud && Object.keys(ctx.tree.people).length === 0 && (
             <Panel position="top-center" className="empty-hint">

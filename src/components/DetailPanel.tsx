@@ -35,7 +35,7 @@ import {
 import { makeDisplayCopy, stripMetadata } from '../images';
 import { addStorageUsage, wouldOverfill } from '../storageUsage';
 import { UploadError } from '../cloud';
-import { deleteDocFiles, storage, useFileUrl } from '../storage';
+import { deleteDocFiles, retireDocFiles, storage, useFileUrl } from '../storage';
 import { fieldInUse, findTemplate, proposedFromSection, saveAsTemplate, sectionFromTemplate, templatesOf, updateTemplateFromSection } from '../templates';
 import { ApplyTemplateDialog } from './TemplatesDialog';
 import { confirmAction, tellUser } from './ConfirmDialog';
@@ -799,7 +799,7 @@ function DocRow({
         if (!doc.link || doc.broken) describe(d);
         setDocSections(d, sections);
       });
-      if (newFile && oldFileId) void deleteDocFiles(oldFiles);
+      if (newFile && oldFileId) retireDocFiles(oldFiles); // deleted later, so undo can bring it back
     }
     setDraft(null);
   };
@@ -836,7 +836,7 @@ function DocRow({
         if (t.people[person.id]) dropDocs(t.people[person.id], new Set([doc.id]));
       });
     else up((x) => dropDocs(x, new Set([doc.id])));
-    await deleteDocFiles(doc);
+    retireDocFiles(doc); // deleted later, so undo can bring it back
   };
 
   return (

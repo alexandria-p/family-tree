@@ -79,6 +79,44 @@ export async function deleteDocFiles(d: { fileId?: string; thumbId?: string } | 
   await Promise.all([d.fileId, d.thumbId].filter((x): x is string => !!x).map((id) => storage.deleteFile(id)));
 }
 
+// ---------- files removed by a change that can still be undone ----------
+
+/**
+ * Files of documents removed (or replaced) by a saved change aren't deleted straight away: they're noted here
+ * (in this browser) and deleted once the change can no longer be undone, unless something uses them again
+ * (e.g. the removal was undone). See flushRetiredFiles, run by App.
+ */
+const RETIRED_KEY = 'ft-retired-files';
+type Retired = { id: string; at: number };
+const readRetired = (): Retired[] => {
+  try {
+    return JSON.parse(localStorage.getItem(RETIRED_KEY) ?? '[]') as Retired[];
+  } catch {
+    return [];
+  }
+};
+
+export function retireFileIds(ids: string[]) {
+  if (!ids.length) return;
+  const at = Date.now();
+  localStorage.setItem(RETIRED_KEY, JSON.stringify([...readRetired().filter((r) => !ids.includes(r.id)), ...ids.map((id) => ({ id, at }))]));
+}
+
+/** A saved document's files (original and display copy), deleted once the removal can't be undone. */
+export const retireDocFiles = (d: { fileId?: string; thumbId?: string } | undefined | null) =>
+  retireFileIds([d?.fileId, d?.thumbId].filter((x): x is string => !!x));
+
+/** Delete retired files older than `minAgeMs` that nothing uses; forget any that are used again. */
+export async function flushRetiredFiles(isUsed: (id: string) => boolean, minAgeMs: number) {
+  const keep: Retired[] = [];
+  for (const r of readRetired()) {
+    if (isUsed(r.id)) continue;
+    if (Date.now() - r.at < minAgeMs) keep.push(r);
+    else await storage.deleteFile(r.id).catch(() => keep.push(r));
+  }
+  localStorage.setItem(RETIRED_KEY, JSON.stringify(keep));
+}
+
 // ---------- object URL cache for displaying stored files ----------
 
 const urlCache = new Map<string, string>();

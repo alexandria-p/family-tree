@@ -607,3 +607,7 @@ button.link.read-person { min-height: 0; line-height: inherit; text-align: left;
 .toolbar > .storage-warning { position: absolute; top: calc(100% + 8px); left: 0; }
 .storage-warning { box-shadow: 0 1px 4px rgba(0,0,0,0.12); background: #fff4e5; border: 1px solid #f5c28b; color: #8a4b08; border-radius: 14px; padding: 3px 10px; min-height: 0; font-size: 13px; font-weight: 600; white-space: nowrap; }
 .storage-warning.full { background: #fdecea; border-color: #f0a19a; color: #a1261b; }
+.undo-redo { display: inline-flex; gap: 2px; }
+.undo-redo button { min-width: 32px; padding: 4px 8px; font-size: 16px; line-height: 1; }
+.undo-redo button:disabled { opacity: 0.35; cursor: default; }
+.react-flow__panel.undo-flash { background: #3b2f24; color: #fff; padding: 6px 14px; border-radius: 16px; font-size: 14px; box-shadow: 0 2px 8px rgba(0,0,0,0.2); margin-bottom: 24px; }

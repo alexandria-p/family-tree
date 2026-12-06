@@ -36,6 +36,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
       'Click "+ New card" in the toolbar. A blank card appears in the middle of the screen and opens so you can fill it in.',
       'Every field is optional except gender (choose "Unknown" if you\'re not sure). Changes save automatically.',
       'To open a card later, click it. Close it with ✕, or just click anywhere on the board.',
+      'Made a mistake? Click ↶ in the toolbar, or press Ctrl+Z (⌘Z on a Mac), to undo your last change: an edit, a move, a new or removed card, line or document. ↷ or Ctrl+Shift+Z redoes it. Undo only ever undoes your own changes, from the last hour; if someone else has changed the same card since, it says so and leaves their change alone. While typing in a box, Ctrl+Z undoes the typing in that box.',
     ],
     touch: 'On a phone the toolbar shows just the icons: tap "+" to add a card.',
   },
