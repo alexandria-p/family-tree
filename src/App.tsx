@@ -637,7 +637,7 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
           proOptions={{ hideAttribution: true }}
         >
           <Background gap={24} color="#d9cfbf" />
-          <Controls position="bottom-left" />
+          <Controls position="bottom-left" showInteractive={false} />
           {!openPersonId && <MiniMap position="bottom-right" pannable zoomable nodeColor="#e9dfc9" />}
           <PeerCursors />
 
