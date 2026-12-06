@@ -263,6 +263,104 @@ export function dropDocSection(p: Person, title: string) {
   for (const d of p.documents) if (docSections(d).includes(t)) setDocSections(d, docSections(d).filter((x) => x !== t));
 }
 
+// ---------- documents shared between cards ----------
+
+/** A document as shown on a card: a link is filled in from the original on the other card. */
+export type ShownDoc = DocItem & {
+  /** the card the original is on (only for links) */
+  from?: { personId: string; name: string };
+  /** a link whose original has been removed */
+  broken?: boolean;
+};
+
+export function resolveDoc(t: Tree, d: DocItem): ShownDoc {
+  if (!d.link) return d;
+  const owner = t.people[d.link.personId];
+  const orig = owner?.documents.find((x) => x.id === d.link!.docId && !x.link);
+  if (!owner || !orig) return { ...d, broken: true };
+  return {
+    ...orig,
+    id: d.id,
+    section: d.section,
+    sections: d.sections,
+    addedAt: d.addedAt,
+    link: d.link,
+    from: { personId: owner.id, name: displayName(owner) },
+  };
+}
+
+/** Every document on a card, links filled in. */
+export const personDocs = (t: Tree, p: Person): ShownDoc[] => p.documents.map((d) => resolveDoc(t, d));
+
+/** Other cards that use this card's document (through a link). */
+export function docLinkedFrom(t: Tree, ownerId: string, docId: string): { personId: string; linkId: string; name: string }[] {
+  return Object.values(t.people).flatMap((p) =>
+    p.id === ownerId
+      ? []
+      : p.documents
+          .filter((d) => d.link?.personId === ownerId && d.link.docId === docId)
+          .map((d) => ({ personId: p.id, linkId: d.id, name: displayName(p) })),
+  );
+}
+
+/**
+ * Use another card's document on this card. Links always point at the original (never at another link), and a
+ * card links to the same document only once. Returns the id of this card's entry.
+ */
+export function linkDoc(t: Tree, target: Person, ownerId: string, docId: string, sections: string[] = []): string | null {
+  let owner = t.people[ownerId];
+  let orig = owner?.documents.find((d) => d.id === docId);
+  if (orig?.link) {
+    owner = t.people[orig.link.personId];
+    orig = owner?.documents.find((d) => d.id === orig!.link!.docId);
+  }
+  if (!owner || !orig || orig.link) return null;
+  if (owner.id === target.id) return orig.id; // it's this card's own document
+  const have = target.documents.find((d) => d.link?.personId === owner.id && d.link.docId === orig.id);
+  if (have) {
+    setDocSections(have, [...docSections(have), ...sections]);
+    return have.id;
+  }
+  const link: DocItem = { id: uid(), name: orig.name, date: {}, section: '', addedAt: new Date().toISOString(), link: { personId: owner.id, docId: orig.id } };
+  setDocSections(link, sections);
+  target.documents.push(link);
+  return link.id;
+}
+
+/** Take documents (by id) off a card, emptying the fields and profile picture that used them. */
+export function dropDocs(p: Person, ids: Set<string>) {
+  p.documents = p.documents.filter((d) => !ids.has(d.id));
+  if (p.profileDocId && ids.has(p.profileDocId)) p.profileDocId = undefined;
+  for (const s of p.sections) for (const f of s.fields ?? []) if (f.docId && ids.has(f.docId)) f.docId = undefined;
+}
+
+/**
+ * A card is about to be deleted: any of its documents used on other cards moves to the first of those cards
+ * (keeping the file), and the other links point there instead. Returns the changed cards and the files to keep.
+ */
+export function adoptLinkedDocs(t: Tree, goneId: string): { changed: Record<string, Person>; keepFiles: Set<string> } {
+  const changed: Record<string, Person> = {};
+  const keepFiles = new Set<string>();
+  const get = (id: string) => (changed[id] ??= structuredClone(t.people[id]));
+  for (const orig of t.people[goneId]?.documents ?? []) {
+    if (orig.link) continue;
+    const users = docLinkedFrom(t, goneId, orig.id);
+    if (!users.length) continue;
+    const [heir, ...rest] = users;
+    const h = get(heir.personId);
+    const entry = h.documents.find((d) => d.id === heir.linkId)!;
+    const { link: _l, ...own } = { ...orig, id: entry.id, sections: entry.sections, section: entry.section, addedAt: entry.addedAt };
+    void _l;
+    h.documents = h.documents.map((d) => (d.id === entry.id ? own : d));
+    for (const r of rest) {
+      const d = get(r.personId).documents.find((x) => x.id === r.linkId);
+      if (d) d.link = { personId: h.id, docId: entry.id };
+    }
+    if (orig.fileId) keepFiles.add(orig.fileId);
+  }
+  return { changed, keepFiles };
+}
+
 /** Section titles used anywhere on the board (document groups + custom sections). */
 export function allSectionTitles(t: Tree): string[] {
   return sortedUnique(

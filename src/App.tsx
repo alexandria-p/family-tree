@@ -22,6 +22,7 @@ import { BoardContext, type BoardCtx, type RelDialogState } from './context';
 import {
   CARD_H,
   CARD_W,
+  adoptLinkedDocs,
   allFieldLabels,
   allJobTitles,
   allSectionTitles,
@@ -389,10 +390,13 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
         r.kind === 'parent' ? r.parentId !== id && r.childId !== id : r.aId !== id && r.bId !== id,
       );
       const removedRels = cur.relationships.filter((r) => !relationships.includes(r)).map((r) => r.id);
-      commit({ ...cur, people, relationships });
+      // documents also used on other cards move to one of those cards instead of being deleted
+      const { changed, keepFiles } = adoptLinkedDocs(cur, id);
+      commit({ ...cur, people: { ...people, ...changed }, relationships });
       share({ type: 'person-delete', id });
+      for (const person of Object.values(changed)) share({ type: 'person', person });
       if (removedRels.length) share({ type: 'rels', upsert: [], remove: removedRels });
-      victim?.documents.forEach((d) => d.fileId && storage.deleteFile(d.fileId));
+      victim?.documents.forEach((d) => d.fileId && !keepFiles.has(d.fileId) && storage.deleteFile(d.fileId));
       setOpenPersonId(null);
       updatePresence({ openPersonId: null, field: null });
     },

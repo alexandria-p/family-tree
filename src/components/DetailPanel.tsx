@@ -16,6 +16,11 @@ import {
   endReasonLabel,
   attachmentUses,
   attachmentFieldUses,
+  personDocs,
+  docLinkedFrom,
+  linkDoc,
+  dropDocs,
+  type ShownDoc,
   docSections,
   setDocSections,
   renameDocSection,
@@ -189,11 +194,12 @@ export function DetailPanel({ personId, onClose }: { personId: string; onClose: 
 // ---------------------------------------------------------------------------
 
 function ProfilePicture({ person }: { person: Person }) {
-  const { updatePerson } = useBoard();
-  const doc = person.documents.find((d) => d.id === person.profileDocId);
+  const { updatePerson, tree } = useBoard();
+  const docs = personDocs(tree, person);
+  const doc = docs.find((d) => d.id === person.profileDocId);
   const url = useFileUrl(doc?.fileId);
   const input = useRef<HTMLInputElement>(null);
-  const images = person.documents.filter((d) => isImage(d.mime) && d.fileId);
+  const images = docs.filter((d) => isImage(d.mime) && d.fileId);
 
   const upload = async (f: File | undefined) => {
     if (!f) return;
@@ -396,10 +402,13 @@ function AttachmentsSection({ person, up }: { person: Person; up: Up }) {
   const [filter, setFilter] = useState<AttachFilter>('all');
   /** New documents not yet confirmed with Done (not part of the card until then). */
   const [pending, setPending] = useState<DocItem[]>([]);
-  const nImages = person.documents.filter(isPhotoDoc).length;
-  const counts: Record<AttachFilter, number> = { all: person.documents.length, images: nImages, files: person.documents.length - nImages };
-  const shown = person.documents.filter((d) => (filter === 'all' ? true : filter === 'images' ? isPhotoDoc(d) : !isPhotoDoc(d)));
-  const groups = new Map<string, DocItem[]>();
+  const { tree } = useBoard();
+  const [linking, setLinking] = useState(false);
+  const docs = personDocs(tree, person);
+  const nImages = docs.filter(isPhotoDoc).length;
+  const counts: Record<AttachFilter, number> = { all: docs.length, images: nImages, files: docs.length - nImages };
+  const shown = docs.filter((d) => (filter === 'all' ? true : filter === 'images' ? isPhotoDoc(d) : !isPhotoDoc(d)));
+  const groups = new Map<string, ShownDoc[]>();
   // a document in several sections is listed under each of them
   for (const d of shown)
     for (const k of docSections(d).length ? docSections(d) : ['']) groups.set(k, [...(groups.get(k) ?? []), d]);
@@ -443,6 +452,16 @@ function AttachmentsSection({ person, up }: { person: Person; up: Up }) {
           ))}
         </div>
       ))}
+      {linking && (
+        <LinkDocPicker
+          person={person}
+          onPick={(ownerId, docId) => {
+            up((x) => void linkDoc(tree, x, ownerId, docId));
+            setLinking(false);
+          }}
+          onCancel={() => setLinking(false)}
+        />
+      )}
       {pending.length > 0 && (
         <div className="doc-group">
           <h4>New — click Done to add</h4>
@@ -477,12 +496,14 @@ function AttachmentsSection({ person, up }: { person: Person; up: Up }) {
         >
           + Record without file
         </button>
+        <button className="add" onClick={() => setLinking(true)} title="Use a document that's on someone else's card, e.g. a marriage certificate">
+          + From another person
+        </button>
       </div>
     </details>
   );
 }
 
-/** Groups to suggest for a document: ones already used for documents anywhere on the board, and this card's sections. */
 /** Open the section holding a field, scroll to the field and briefly highlight it. */
 function goToField(fieldId: string) {
   const el = document.querySelector<HTMLElement>(`.panel [data-field-id="${CSS.escape(fieldId)}"]`);
@@ -493,6 +514,58 @@ function goToField(fieldId: string) {
   el.classList.remove('flash-here');
   void el.offsetWidth; // restart the animation
   el.classList.add('flash-here');
+}
+
+/** Sections a document was put in that the card doesn't have yet ("+ Section" → New section…) are created. */
+function addMissingSections(p: Person, titles: string[]) {
+  for (const t of titles)
+    if (t.trim() && !p.sections.some((x) => x.title.trim() === t.trim())) p.sections.push({ id: uid(), title: t.trim(), text: '', fields: [] });
+}
+
+/** The "+ Section" chip after a document's sections: one of this card's sections, or a new one. */
+function SectionChipAdd({ choices, taken, onAdd }: { choices: string[]; taken: string[]; onAdd: (title: string) => void }) {
+  const [naming, setNaming] = useState(false);
+  const [name, setName] = useState('');
+  const clash = taken.some((t) => t.toLowerCase() === name.trim().toLowerCase());
+  const bad = !name.trim() || clash || BUILT_IN_SECTIONS.test(name.trim());
+  if (naming)
+    return (
+      <span className="new-section-chip">
+        <input
+          autoFocus
+          placeholder="New section title"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !bad) {
+              e.preventDefault();
+              onAdd(name.trim());
+              setNaming(false);
+              setName('');
+            }
+            if (e.key === 'Escape') setNaming(false);
+          }}
+        />
+        <button type="button" className="primary" disabled={bad} onClick={() => (onAdd(name.trim()), setNaming(false), setName(''))}>
+          Add
+        </button>
+        <button type="button" onClick={() => setNaming(false)}>
+          Cancel
+        </button>
+        {clash && <span className="muted small">Already {choices.includes(name.trim()) ? 'a section on this card' : 'chosen'}.</span>}
+      </span>
+    );
+  return (
+    <AdvancedMenu
+      className="section-chip-menu"
+      title="Add to a section"
+      trigger={<span className="chip add-chip">+ Section</span>}
+      items={[
+        ...choices.map((t) => ({ icon: '▸', label: t, onClick: () => onAdd(t) })),
+        { icon: '＋', label: 'New section…', hint: 'Add a new section to this card', onClick: () => setNaming(true) },
+      ]}
+    />
+  );
 }
 
 /** Built-in parts of a card: never offered as a section to put a document in. */
@@ -519,7 +592,7 @@ function DocRow({
   onNewDone,
   onNewCancel,
 }: {
-  doc: DocItem;
+  doc: ShownDoc;
   person: Person;
   up: Up;
   isNew?: boolean;
@@ -527,6 +600,17 @@ function DocRow({
   onNewCancel?: () => void;
 }) {
   const url = useFileUrl(doc.fileId);
+  const { tree, updatePerson, updateBoard, openPerson } = useBoard();
+  // A linked document lives on another card: what it is (name, date, description, icon, file) is changed there,
+  // so every card using it sees the change. Which of this card's sections it's in belongs to this card.
+  const owner = doc.from?.personId ?? person.id;
+  const origId = doc.link?.docId ?? doc.id;
+  const upOrig = (fn: (d: DocItem) => void) =>
+    updatePerson(owner, (x) => {
+      const d = x.documents.find((y) => y.id === origId);
+      if (d) fn(d);
+    });
+  const alsoOn = doc.link ? [] : docLinkedFrom(tree, person.id, doc.id);
   const fileInput = useRef<HTMLInputElement>(null);
   const [adding, setAdding] = useState(false);
   // a record made without a file: attach the photo or scan once you have it, keeping its name, date and group
@@ -535,10 +619,7 @@ function DocRow({
     setAdding(true);
     try {
       const { fileId, fileName, mime } = await storeUpload(f);
-      up((x) => {
-        const d = x.documents.find((y) => y.id === doc.id);
-        if (d) Object.assign(d, { fileId, fileName, mime, name: d.name || f.name.replace(/\.[^.]+$/, '') });
-      });
+      upOrig((d) => Object.assign(d, { fileId, fileName, mime, name: d.name || f.name.replace(/\.[^.]+$/, '') }));
     } finally {
       setAdding(false);
     }
@@ -551,42 +632,62 @@ function DocRow({
 
   const done = () => {
     if (!draft) return;
-    const apply = (d: DocItem) => {
-      const { sections, note, ...rest } = draft;
+    const { sections, note, ...rest } = draft;
+    const describe = (d: DocItem) => {
       Object.assign(d, rest);
-      setDocSections(d, sections);
       if (note?.trim()) d.note = note.trim();
       else delete d.note;
     };
     if (isNew) {
       const d = { ...doc };
-      apply(d);
+      describe(d);
+      setDocSections(d, sections);
       onNewDone?.(d);
-    } else
+      up((x) => addMissingSections(x, sections));
+    } else {
+      if (doc.link && !doc.broken) upOrig(describe);
       up((x) => {
+        addMissingSections(x, sections);
         const d = x.documents.find((y) => y.id === doc.id);
-        if (d) apply(d);
+        if (!d) return;
+        if (!doc.link || doc.broken) describe(d);
+        setDocSections(d, sections);
       });
+    }
     setDraft(null);
   };
   const cancel = () => {
     if (isNew) onNewCancel?.();
     setDraft(null);
   };
+  const title = doc.name || doc.fileName || 'this document';
   const remove = async () => {
+    const emptied = uses.length ? `It's used in: ${uses.join(', ')}. Those fields will be emptied. ` : '';
+    if (doc.link) {
+      // only this card's link goes; the original stays where it is
+      const ok = await confirmAction({
+        title: `Are you sure you want to remove "${title}" from this card?`,
+        message: emptied + (doc.broken ? '' : `The original stays on ${doc.from!.name}'s card.`),
+        confirmLabel: 'Remove from this card',
+      });
+      if (ok) up((x) => dropDocs(x, new Set([doc.id])));
+      return;
+    }
     const ok = await confirmAction({
-      title: `Are you sure you want to remove "${doc.name || doc.fileName || 'this document'}"?`,
+      title: `Are you sure you want to remove "${title}"?`,
       message:
-        (uses.length ? `It's used in: ${uses.join(', ')}. Those fields will be emptied. ` : '') +
+        emptied +
+        (alsoOn.length ? `It's also on ${alsoOn.map((a) => `${a.name}'s card`).join(', ')}, and will be removed there too. ` : '') +
         (doc.fileId ? 'The file will be deleted. ' : '') +
         "This can't be undone.",
     });
     if (!ok) return;
-    up((x) => {
-      x.documents = x.documents.filter((d) => d.id !== doc.id);
-      if (x.profileDocId === doc.id) x.profileDocId = undefined;
-      for (const sec of x.sections) for (const f of sec.fields ?? []) if (f.docId === doc.id) f.docId = undefined;
-    });
+    if (alsoOn.length)
+      updateBoard((t) => {
+        for (const a of alsoOn) if (t.people[a.personId]) dropDocs(t.people[a.personId], new Set([a.linkId]));
+        if (t.people[person.id]) dropDocs(t.people[person.id], new Set([doc.id]));
+      });
+    else up((x) => dropDocs(x, new Set([doc.id])));
     if (doc.fileId) await storage.deleteFile(doc.fileId);
   };
 
@@ -625,26 +726,11 @@ function DocRow({
                   </button>
                 </span>
               ))}
-              {(() => {
-                const left = docSectionChoices(person).filter((t) => !draft.sections.includes(t));
-                return left.length ? (
-                  <select
-                    className="doc-section-add"
-                    value=""
-                    aria-label="Add to a section"
-                    onChange={(e) => e.target.value && set({ sections: [...draft.sections, e.target.value] })}
-                  >
-                    <option value="">{draft.sections.length ? '+ Add to another section…' : '+ Add to a section…'}</option>
-                    {left.map((g) => (
-                      <option key={g} value={g}>
-                        {g}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  !draft.sections.length && <span className="muted small">This card has no sections of its own yet.</span>
-                );
-              })()}
+              <SectionChipAdd
+                choices={docSectionChoices(person).filter((t) => !draft.sections.includes(t))}
+                taken={[...draft.sections, ...person.sections.map((x) => x.title.trim())]}
+                onAdd={(t) => set({ sections: [...draft.sections, t] })}
+              />
             </div>
           </PField>
           <PField k={`doc:${doc.id}:note`} label="Description (optional)">
@@ -704,6 +790,30 @@ function DocRow({
             </div>
           )}
           {doc.note && <p className="doc-note small">{doc.note}</p>}
+          {doc.from && (
+            <div className="small doc-link-line">
+              🔗 From{' '}
+              <button className="link" onClick={() => openPerson(doc.from!.personId)} title="Open that card">
+                {doc.from.name}
+              </button>
+              's card — changes to it show on both cards
+            </div>
+          )}
+          {doc.broken && <div className="small doc-missing-line">🔗 The original was removed from the other card.</div>}
+          {alsoOn.length > 0 && (
+            <div className="small doc-link-line">
+              🔗 Also on{' '}
+              {alsoOn.map((a, i) => (
+                <span key={a.linkId}>
+                  {i > 0 && ', '}
+                  <button className="link" onClick={() => openPerson(a.personId)} title="Open that card">
+                    {a.name}
+                  </button>
+                </span>
+              ))}
+              's card{alsoOn.length > 1 ? 's' : ''}
+            </div>
+          )}
           {fieldUses.length > 0 && (
             <div className="muted small doc-uses">
               Used in{fieldUses.length > 1 ? ` ${fieldUses.length} places` : ''}:
@@ -1098,13 +1208,16 @@ function AttachmentPicker({
   field: SectionField;
   update: (fn: (f: SectionField, p: Person) => void) => void;
 }) {
+  const { tree } = useBoard();
   const input = useRef<HTMLInputElement>(null);
+  const [linking, setLinking] = useState(false);
   const photo = f.type === 'photo';
-  const doc = person.documents.find((d) => d.id === f.docId);
+  const docs = personDocs(tree, person);
+  const doc = docs.find((d) => d.id === f.docId);
   const url = useFileUrl(doc?.fileId);
-  const photos = person.documents.filter(isPhotoDoc);
-  const files = person.documents.filter((d) => !isPhotoDoc(d));
-  const options = photo ? photos : person.documents;
+  const photos = docs.filter(isPhotoDoc);
+  const files = docs.filter((d) => !isPhotoDoc(d));
+  const options = photo ? photos : docs;
 
   const upload = async (file: File | undefined) => {
     if (!file) return;
@@ -1140,12 +1253,14 @@ function AttachmentPicker({
         <select
           value={f.docId ?? ''}
           onChange={(e) =>
-            update((x, p) => {
-              x.docId = e.target.value || undefined;
-              // listed under this section in Documents, unless it's already in one
-              const d = p.documents.find((y) => y.id === x.docId);
-              if (d && !docSections(d).length && section.title.trim()) setDocSections(d, [section.title]);
-            })
+            e.target.value === OTHER_PERSON
+              ? setLinking(true)
+              : update((x, p) => {
+                  x.docId = e.target.value || undefined;
+                  // listed under this section in Documents, unless it's already in one
+                  const d = p.documents.find((y) => y.id === x.docId);
+                  if (d && !docSections(d).length && section.title.trim()) setDocSections(d, [section.title]);
+                })
           }
           aria-label={photo ? 'Choose a photo' : 'Choose a document'}
         >
@@ -1161,11 +1276,108 @@ function AttachmentPicker({
               </optgroup>
             ) : null,
           )}
+          <optgroup label="Elsewhere">
+            <option value={OTHER_PERSON}>{photo ? 'Photo' : 'Document'} from another person…</option>
+          </optgroup>
         </select>
         <button className="add" onClick={() => input.current?.click()}>
           {photo ? '+ Upload photo' : '+ Upload photo or file'}
         </button>
         <input ref={input} type="file" accept={photo ? 'image/*' : ATTACH_ACCEPT} hidden onChange={(e) => upload(e.target.files?.[0])} />
+      </div>
+      {linking && (
+        <LinkDocPicker
+          person={person}
+          photoOnly={photo}
+          onPick={(ownerId, docId) => {
+            update((x, p) => {
+              const id = linkDoc(tree, p, ownerId, docId, section.title.trim() ? [section.title] : []);
+              if (id) x.docId = id;
+            });
+            setLinking(false);
+          }}
+          onCancel={() => setLinking(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+const OTHER_PERSON = '__other_person__';
+
+/**
+ * Choose a document from someone else's card to use on this one (it stays on their card; this card links to it).
+ * Relatives come first.
+ */
+function LinkDocPicker({
+  person,
+  photoOnly = false,
+  onPick,
+  onCancel,
+}: {
+  person: Person;
+  photoOnly?: boolean;
+  onPick: (ownerId: string, docId: string) => void;
+  onCancel: () => void;
+}) {
+  const { tree } = useBoard();
+  const usable = (p: Person) => p.documents.filter((d) => !d.link && (!photoOnly || isPhotoDoc(d)));
+  const family = immediateFamily(tree, person.id).flatMap((g) => g.people.map((x) => x.id));
+  const others = Object.values(tree.people).filter((p) => p.id !== person.id && usable(p).length);
+  const byName = (a: Person, b: Person) => displayName(a).localeCompare(displayName(b));
+  const relatives = others.filter((p) => family.includes(p.id)).sort(byName);
+  const rest = others.filter((p) => !family.includes(p.id)).sort(byName);
+  const [ownerId, setOwnerId] = useState(relatives[0]?.id ?? rest[0]?.id ?? '');
+  const owner = tree.people[ownerId];
+  const docs = owner ? usable(owner) : [];
+  const [docId, setDocId] = useState('');
+  const chosen = docs.find((d) => d.id === docId) ? docId : (docs[0]?.id ?? '');
+  const already = (id: string) => person.documents.some((d) => d.link?.personId === ownerId && d.link.docId === id);
+
+  return (
+    <div className="link-doc-picker" role="group" aria-label={`${photoOnly ? 'Photo' : 'Document'} from another person`}>
+      <div className="link-doc-title">
+        {photoOnly ? 'Photo' : 'Document'} from another person's card
+      </div>
+      {others.length === 0 ? (
+        <p className="muted small">Nobody else has {photoOnly ? 'photos' : 'documents'} on their card yet.</p>
+      ) : (
+        <>
+          <label className="small">
+            Person
+            <select value={ownerId} onChange={(e) => (setOwnerId(e.target.value), setDocId(''))}>
+              {[['Family', relatives], ['Everyone else', rest]].map(([label, ps]) =>
+                (ps as Person[]).length ? (
+                  <optgroup key={label as string} label={label as string}>
+                    {(ps as Person[]).map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {displayName(p)}
+                      </option>
+                    ))}
+                  </optgroup>
+                ) : null,
+              )}
+            </select>
+          </label>
+          <label className="small">
+            {photoOnly ? 'Photo' : 'Document'}
+            <select value={chosen} onChange={(e) => setDocId(e.target.value)}>
+              {docs.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {(d.name || d.fileName || 'Untitled') + (d.fileId ? '' : ' (no file yet)') + (already(d.id) ? ' — already on this card' : '')}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p className="muted small">It stays on their card and shows on this one too. Changes to it show on both.</p>
+        </>
+      )}
+      <div className="doc-actions">
+        <span className="spacer" />
+        <button onClick={onCancel}>Cancel</button>
+        <button className="primary" disabled={!chosen} onClick={() => onPick(ownerId, chosen)}>
+          Use this {photoOnly ? 'photo' : 'document'}
+        </button>
       </div>
     </div>
   );

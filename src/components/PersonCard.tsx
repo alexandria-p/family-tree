@@ -1,7 +1,7 @@
 import { memo, type CSSProperties } from 'react';
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
 import { useBoard } from '../context';
-import { displayName, lifespan } from '../model';
+import { displayName, lifespan, resolveDoc } from '../model';
 import { useFileUrl } from '../storage';
 import { Avatar } from './Presence';
 
@@ -12,7 +12,8 @@ const genderMark = { female: '♀', male: '♂', other: '⚥', unknown: '' } as 
 function PersonCardImpl({ id, selected }: NodeProps<PersonNode>) {
   const { tree, peers, openPersonId } = useBoard();
   const p = tree.people[id];
-  const profileDoc = p?.documents.find((d) => d.id === p.profileDocId);
+  const own = p?.documents.find((d) => d.id === p.profileDocId);
+  const profileDoc = own && resolveDoc(tree, own); // may be a photo kept on another card
   const photo = useFileUrl(profileDoc?.fileId);
   if (!p) return null;
 

@@ -28,6 +28,13 @@ export interface DocItem {
   sections?: string[];
   /** Optional free-text description, e.g. where the original is or what it shows. */
   note?: string;
+  /**
+   * Set when this is another person's document shown on this card (e.g. a marriage certificate kept on the
+   * husband's card and used on the wife's). Name, date, description, icon and file come from the original;
+   * only `sections` (and fields pointing at this id) belong to this card. `name` keeps the name at the time of
+   * linking, for when the original has gone.
+   */
+  link?: { personId: string; docId: string };
   fileId?: string;
   fileName?: string;
   mime?: string;
