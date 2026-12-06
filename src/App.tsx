@@ -522,13 +522,67 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
   };
 
   const createFromPhoto = (r: ParsedRecord) => {
-    const { jobs, sections, ...fields } = r;
+    const { jobs, sections, relatives, ...fields } = r;
+    const notes = relatives.filter((x) => x.action === 'note');
     const p = newPerson(viewportCenter(), {
       ...fields,
       jobs: jobs.map((title) => ({ id: uid(), title, start: {}, end: {} })),
-      sections: sections.map((s) => ({ id: uid(), title: s.title, text: s.text })),
+      sections: [
+        ...sections.map((s) => ({ id: uid(), title: s.title, text: s.text })),
+        // relatives kept as a note on this card
+        ...notes.map((x) => ({
+          id: uid(),
+          title: x.label,
+          text: [[x.firstName, x.middleName, x.surname].filter(Boolean).join(' ') + (x.maidenName ? ` (née ${x.maidenName})` : ''), x.notes]
+            .filter(Boolean)
+            .join('\n'),
+        })),
+      ],
     });
     addPerson(p);
+    // everyone else named on the card: their own card (or one already on the board), connected to this one
+    const X = 380, Y = 250;
+    const count: Record<string, number> = {};
+    const rels: Relationship[] = [];
+    for (const x of relatives) {
+      if (x.action === 'note') continue;
+      let otherId = x.action === 'existing' && x.existingId && treeRef.current?.people[x.existingId] ? x.existingId : '';
+      if (!otherId) {
+        const n = (count[x.role] = (count[x.role] ?? 0) + 1) - 1;
+        const at =
+          x.role === 'parent' ? { x: p.position.x + n * X, y: p.position.y - Y }
+          : x.role === 'child' ? { x: p.position.x + n * X, y: p.position.y + Y }
+          : x.role === 'sibling' ? { x: p.position.x - (n + 1) * X, y: p.position.y }
+          : { x: p.position.x + (n + 1) * X, y: p.position.y };
+        const other = newPerson(at, {
+          firstName: x.firstName,
+          middleName: x.middleName,
+          surname: x.surname,
+          maidenName: x.maidenName,
+          gender: x.gender,
+          birth: x.birth,
+          death: x.death,
+          sections: [
+            ...(x.notes ? [{ id: uid(), title: 'Notes', text: x.notes }] : []),
+            // brothers and sisters can't be joined by a line without a parent card, so say who they are
+            ...(x.role === 'sibling'
+              ? [{ id: uid(), title: 'Family', text: `${x.label.replace(/s$/i, '')} of ${displayName(p)} (from the same photo).` }]
+              : []),
+          ],
+        });
+        addPerson(other);
+        otherId = other.id;
+      }
+      if (x.role === 'spouse' || x.role === 'partner')
+        rels.push({
+          id: uid(), kind: 'union', aId: p.id, bId: otherId,
+          unionKind: x.role === 'spouse' ? 'married' : 'partner',
+          partnerSubtype: '', start: {}, end: {}, endReason: '',
+        });
+      else if (x.role === 'parent') rels.push({ id: uid(), kind: 'parent', parentId: otherId, childId: p.id });
+      else if (x.role === 'child') rels.push({ id: uid(), kind: 'parent', parentId: p.id, childId: otherId });
+    }
+    if (rels.length) updateRelationships((rs) => [...rs, ...rels]);
     setPhotoOpen(false);
     openPerson(p.id);
   };

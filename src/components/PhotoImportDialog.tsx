@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useBoard } from '../context';
-import { allSectionTitles, formatDate } from '../model';
+import { allSectionTitles, displayName, formatDate } from '../model';
 import { sanitizeUpload } from '../images';
 import {
   TARGET_LABELS,
@@ -12,6 +12,8 @@ import {
   type Assignment,
   type OcrRow,
   type ParsedRecord,
+  relationOf,
+  type Relative,
   type Target,
 } from '../ocr';
 import type { Gender } from '../types';
@@ -106,10 +108,36 @@ export function PhotoImportDialog({ onCreate, onClose }: { onCreate: (r: ParsedR
     el?.querySelector('select')?.focus();
   };
 
+  // cards already on the board with the same first name and surname (or maiden name)
+  const matchesFor = (x: Relative) => {
+    const f = x.firstName.trim().toLowerCase();
+    const sur = [x.surname, x.maidenName].map((v) => v.trim().toLowerCase()).filter(Boolean);
+    if (!f || !sur.length) return [];
+    return Object.values(tree.people).filter(
+      (p) => p.firstName.trim().toLowerCase() === f && [p.surname, p.maidenName].some((v) => sur.includes(v.trim().toLowerCase())),
+    );
+  };
+
   const goCheck = () => {
-    setRec(rows.length ? buildRecord(rows, assign) : emptyRecord());
+    const r = rows.length ? buildRecord(rows, assign) : emptyRecord();
+    // someone already on the board? connect to them rather than making a second card
+    r.relatives = r.relatives.map((x) => {
+      const m = matchesFor(x);
+      return m.length === 1 ? { ...x, action: 'existing', existingId: m[0].id } : x;
+    });
+    setRec(r);
     setStep('check');
   };
+
+  const setRel = (i: number, patch: Partial<Relative>) =>
+    setRec((r) => (r ? { ...r, relatives: r.relatives.map((x, n) => (n === i ? { ...x, ...patch } : x)) } : r));
+  const thisName = rec ? [rec.firstName, rec.surname].filter(Boolean).join(' ') || 'this person' : '';
+  const roleText = (x: Relative) =>
+    x.role === 'spouse' ? `married to ${thisName}`
+    : x.role === 'partner' ? `partner of ${thisName}`
+    : x.role === 'parent' ? `parent of ${thisName}`
+    : x.role === 'child' ? `child of ${thisName}`
+    : `no line drawn (brothers and sisters are joined through a parent card); a note says they're ${thisName}'s ${x.label.toLowerCase().replace(/s$/, '')}`;
 
   const set = (patch: Partial<ParsedRecord>) => setRec((r) => (r ? { ...r, ...patch } : r));
 
@@ -260,6 +288,9 @@ export function PhotoImportDialog({ onCreate, onClose }: { onCreate: (r: ParsedR
                           aria-label="Section title"
                         />
                       )}
+                      {isSection && relationOf(a.target.slice(8)) && (
+                        <div className="muted small">→ becomes a card of their own, connected to this person</div>
+                      )}
                       <input value={a.value} onChange={(e) => setValue(r.id, e.target.value)} aria-label="Text" />
                       {date && <div className="muted small">→ {formatDate(date)}</div>}
                       {isDate && a.value && !date && (
@@ -281,6 +312,15 @@ export function PhotoImportDialog({ onCreate, onClose }: { onCreate: (r: ParsedR
         {step === 'check' && rec && (
           <div className="check-step">
             <p className="muted small">Check the details and fix anything that's wrong. You can add more after the card is made.</p>
+            {(() => {
+              const same = matchesFor({ firstName: rec.firstName, surname: rec.surname, maidenName: rec.maidenName } as Relative);
+              return same.length > 0 ? (
+                <p className="warning small">
+                  {same.map(displayName).join(', ')} {same.length === 1 ? 'is' : 'are'} already on the board. If this is the same
+                  person, cancel and add the details to {same.length === 1 ? 'that card' : 'their card'} instead.
+                </p>
+              ) : null;
+            })()}
             <div className="row2">
               <div className="field">
                 <label>First name</label>
@@ -326,6 +366,52 @@ export function PhotoImportDialog({ onCreate, onClose }: { onCreate: (r: ParsedR
                 <FuzzyDateInput value={rec.death} onChange={(death) => set({ death })} />
               </div>
             </div>
+            {rec.relatives.length > 0 && (
+              <div className="field relatives">
+                <label>People named on this card</label>
+                {rec.relatives.map((x, i) => {
+                  const matches = matchesFor(x);
+                  return (
+                    <div key={i} className="relative-row">
+                      <div className="relative-head">
+                        <strong>{x.label}</strong>
+                        <select
+                          value={x.action === 'existing' ? `existing:${x.existingId}` : x.action}
+                          onChange={(e) => {
+                            const v = e.target.value;
+                            if (v.startsWith('existing:')) setRel(i, { action: 'existing', existingId: v.slice(9) });
+                            else setRel(i, { action: v as Relative['action'], existingId: undefined });
+                          }}
+                          aria-label={`What to do with ${x.label}`}
+                        >
+                          <option value="new">Make a new card</option>
+                          {matches.map((m) => (
+                            <option key={m.id} value={`existing:${m.id}`}>
+                              Connect to {displayName(m)} (already on the board)
+                            </option>
+                          ))}
+                          <option value="note">Just keep as a note on this card</option>
+                        </select>
+                      </div>
+                      {x.action !== 'existing' && (
+                        <div className="row3">
+                          <input value={x.firstName} placeholder="First name" aria-label="First name" onChange={(e) => setRel(i, { firstName: e.target.value })} />
+                          <input value={x.surname} placeholder="Surname" aria-label="Surname" onChange={(e) => setRel(i, { surname: e.target.value })} />
+                          <input value={x.maidenName} placeholder="Maiden name" aria-label="Maiden name" onChange={(e) => setRel(i, { maidenName: e.target.value })} />
+                        </div>
+                      )}
+                      {x.action !== 'note' && (
+                        <p className="muted small">
+                          {x.gender !== 'unknown' && `${x.gender === 'female' ? 'Female' : 'Male'} · `}
+                          {roleText(x)}
+                          {x.notes && ' · other details go in a Notes section'}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
             {(rec.jobs.length > 0 || rec.sections.length > 0) && (
               <div className="field">
                 <label>Also adding</label>

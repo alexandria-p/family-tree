@@ -350,6 +350,13 @@ button, .chip, summary, a { touch-action: manipulation; } /* no double-tap zoom 
 .swatch-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--c); flex: none; }
 .section-title-input { border-color: #a5d8dd; }
 .also-list { margin: 0; padding-left: 18px; }
+.relatives .relative-row { border: 1px solid var(--line); border-left: 4px solid #0c8599; border-radius: 6px; padding: 8px; margin-top: 6px; display: flex; flex-direction: column; gap: 6px; }
+.relatives .relative-row p { margin: 0; }
+.relative-head { display: flex; gap: 8px; align-items: center; }
+.relative-head strong { flex: none; min-width: 70px; }
+.relative-head select { flex: 1; min-width: 0; }
+.row3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+@media (max-width: 640px) { .row3 { grid-template-columns: 1fr 1fr; } }
 .guide-two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .guide-label { font-size: 12px; font-weight: 600; margin-bottom: 4px; }
 .guide-two .example-card { font-size: 11.5px; line-height: 22px; padding: 6px 10px; background-size: auto; background: repeating-linear-gradient(to bottom, transparent 0 21px, rgba(120,160,200,0.25) 21px 22px), #fffdf6; }

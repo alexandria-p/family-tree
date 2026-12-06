@@ -44,6 +44,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
       'Click "Advanced" at the top, then "📷 Card from photo", and choose a picture of a handwritten card or a record. The text is read on your device, and the photo is not saved.',
       'Write your card one of two ways: (A) with labels such as "Born: 12 March 1891", which are matched automatically, or (B) one item per row. Any other label, such as "Place of birth:", becomes a section. "Print blank cards" gives you a template.',
       'Next, check where each row goes. Rows are outlined on the photo in the colour of their field. Tap a row, or use its dropdown, to move it to another field, a section, or "Don\'t use". Fix any misread text there too.',
+      'Rows like "Wife: Emma Pagram (née Lewis)", "Father: …" or "Children: Tom and Ann" become cards of their own, connected to this person, with their gender worked out from the word used. If someone with that name is already on the board, it connects to that card instead. You can change this, or keep them as a note, when you check the details.',
       'Finally, check the details and click "Create card".',
     ],
   },

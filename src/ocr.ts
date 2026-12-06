@@ -100,11 +100,93 @@ export interface ParsedRecord {
   death: FuzzyDate;
   jobs: string[];
   sections: { title: string; text: string }[];
+  /** People named on the card ("Wife: Emma Pagram (née Lewis)"), each becoming their own card, connected. */
+  relatives: Relative[];
+}
+
+export type RelRole = 'spouse' | 'partner' | 'parent' | 'child' | 'sibling';
+
+export interface Relative {
+  /** The word used on the card, e.g. "Wife" (shown to the user) */
+  label: string;
+  role: RelRole;
+  firstName: string;
+  middleName: string;
+  surname: string;
+  maidenName: string;
+  gender: Gender;
+  birth: FuzzyDate;
+  death: FuzzyDate;
+  /** anything else written about them */
+  notes: string;
+  /** what to do: make a new card, connect to a card already on the board, or just keep it as a note */
+  action: 'new' | 'existing' | 'note';
+  existingId?: string;
+}
+
+/** Relationship words → role and the relative's gender (wife → spouse, female). Plurals too ("Children", "Sons"). */
+const RELATION_WORDS: [RegExp, RelRole, Gender][] = [
+  [/^(wife|wives)$/i, 'spouse', 'female'],
+  [/^husbands?$/i, 'spouse', 'male'],
+  [/^(spouse|married|married to)$/i, 'spouse', 'unknown'],
+  [/^partners?$/i, 'partner', 'unknown'],
+  [/^(mother|mum|mom)$/i, 'parent', 'female'],
+  [/^(father|dad)$/i, 'parent', 'male'],
+  [/^parents?$/i, 'parent', 'unknown'],
+  [/^daughters?$/i, 'child', 'female'],
+  [/^sons?$/i, 'child', 'male'],
+  [/^(child|children|kids?)$/i, 'child', 'unknown'],
+  [/^sisters?$/i, 'sibling', 'female'],
+  [/^brothers?$/i, 'sibling', 'male'],
+  [/^(siblings?)$/i, 'sibling', 'unknown'],
+];
+export const relationOf = (title: string): { role: RelRole; gender: Gender } | null => {
+  for (const [re, role, gender] of RELATION_WORDS) if (re.test(title.trim())) return { role, gender };
+  return null;
+};
+
+/**
+ * "Emma Pagram (née Lewis)\nb. 1950" → one relative; "Tom, Ann and Sue" (children, siblings) → three.
+ * Dates go to birth/death, "née X" to the maiden name, anything else to notes.
+ */
+export function parseRelatives(label: string, role: RelRole, gender: Gender, text: string): Relative[] {
+  const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
+  if (!lines.length) return [];
+  // one label per person: "Children: Tom and Ann" → Child, Child
+  const single = label.replace(/^children$/i, 'Child').replace(/^(sons|daughters|brothers|sisters|parents|partners|husbands|siblings)$/i, (w) => w.slice(0, -1)).replace(/^wives$/i, 'Wife');
+  const make = (nameText: string): Relative => {
+    const maiden = nameText.match(/\(?\s*n[ée]e\s+([^)]*)\)?/i);
+    const w = cleanName(nameText.replace(/\(?\s*n[ée]e\s+[^)]*\)?/i, '').replace(/\(.*?\)/g, ' '));
+    return {
+      label: single, role, gender,
+      firstName: w.length > 1 ? w[0] : w[0] ?? '',
+      middleName: w.length > 2 ? w.slice(1, -1).join(' ') : '',
+      surname: w.length > 1 ? w[w.length - 1] : '',
+      maidenName: maiden ? cleanName(maiden[1]).join(' ') : '',
+      birth: {}, death: {}, notes: '', action: 'new',
+    };
+  };
+  const [first, ...rest] = lines;
+  // several names in one line: only for children/siblings ("Tom, Ann and Sue")
+  const names = role === 'child' || role === 'sibling' ? first.split(/\s*(?:,|&|\band\b)\s*/i).filter((x) => cleanName(x).length) : [first];
+  const people = names.map(make);
+  const one = people.length === 1 ? people[0] : null;
+  for (const l of rest) {
+    const nee = l.match(/^\(?\s*n[ée]e\s+([^)]*)\)?$/i);
+    const date = findDate(l);
+    if (one && nee) one.maidenName = cleanName(nee[1]).join(' ');
+    else if (one && date && /\b(d\.|died|death|dec)/i.test(l)) one.death = date;
+    else if (one && date) one.birth = date;
+    else for (const p of people) p.notes = [p.notes, l].filter(Boolean).join('\n');
+  }
+  // a wife's maiden name: if she's only got her married surname, fine; if only "née", use it as her surname too
+  for (const p of people) if (!p.surname && p.maidenName) p.surname = p.maidenName;
+  return people;
 }
 
 export const emptyRecord = (): ParsedRecord => ({
   firstName: '', middleName: '', knownAs: '', surname: '', maidenName: '', gender: 'unknown',
-  birth: {}, death: {}, jobs: [], sections: [],
+  birth: {}, death: {}, jobs: [], sections: [], relatives: [],
 });
 
 const MONTHS: Record<string, number> = {
@@ -251,9 +333,14 @@ export function autoAssign(rows: OcrRow[]): Record<string, Assignment> {
     used.add(a.target);
   };
   // labelled rows first
+  let prevLabel: Assignment | null = null;
   for (const r of rows) {
     const a = fromLabel(r.text);
-    if (a) take(r.id, a);
+    // "b. 1928" right under "Husband: John Price" is the husband's, not this person's
+    if (a && (a.target === 'birth' || a.target === 'death') && prevLabel && prevLabel.target.startsWith('section:') && relationOf(prevLabel.target.slice(8)))
+      out[r.id] = { target: prevLabel.target, value: r.text.trim() };
+    else if (a) take(r.id, a);
+    prevLabel = out[r.id] ?? a;
   }
   // the name: prefer a line of 2–4 words (a name) over a single word (often a job or a place)
   const nameLike = (t: string) => !/\d/.test(t) && !isGender(t) && !/\bn[ée]e\b/i.test(t) && cleanName(t).length >= 1;
@@ -352,5 +439,16 @@ export function buildRecord(rows: OcrRow[], assign: Record<string, Assignment>):
     }
   }
   if (rec.maidenName && rec.gender === 'unknown') rec.gender = 'female';
+  // sections titled with a relationship ("Wife", "Father", "Children") become people of their own
+  rec.sections = rec.sections.filter((sec) => {
+    const rel = relationOf(sec.title);
+    if (!rel) return true;
+    const found = parseRelatives(cap(sec.title), rel.role, rel.gender, sec.text);
+    // "Children: Tom, Ann" → the family surname; brothers/sisters → this person's birth surname
+    for (const x of found)
+      if (!x.surname) x.surname = rel.role === 'child' ? rec.surname : rel.role === 'sibling' ? rec.maidenName || rec.surname : '';
+    rec.relatives.push(...found);
+    return !found.length;
+  });
   return rec;
 }
