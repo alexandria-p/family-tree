@@ -1,4 +1,5 @@
 version: 2
+# One grouped PR per ecosystem (all npm packages weekly, all workflow actions monthly) instead of one PR per update.
 updates:
   - package-ecosystem: npm
     directory: /
@@ -11,3 +12,6 @@ updates:
     directory: /
     schedule:
       interval: monthly
+    groups:
+      actions:
+        patterns: ['*']
