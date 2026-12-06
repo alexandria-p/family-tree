@@ -168,7 +168,8 @@ async function capture() {
   await reg.locator('button[aria-label="Edit field"]').click();
   await mil.locator('.field-label-input').fill('Regiment or ship');
   await mil.locator('.custom-field-head button:has-text("Done")').click();
-  await mil.locator('button:has-text("Update template")').click();
+  await mil.locator('.section-menu .adv-menu > button').click();
+  await mil.locator('.adv-menu-list button:has-text("Update template")').click();
   await page.waitForSelector('.tpl-apply');
   await hl('.tpl-apply .radio-list');
   await shot('templates.jpg');

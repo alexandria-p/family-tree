@@ -104,7 +104,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     title: 'Add your own sections and fields',
     image: 'sections.jpg',
     body: [
-      'Near the bottom of an open card, click "+ Add section". Choose "Blank section" or one of the board\'s templates (see the next page). Pick a title already used on the board, or type a new one.',
+      'Near the bottom of an open card, click "+ Add section". Choose "Blank section" or one of the board\'s templates (see the next page). Pick a title already used on the board, or type a new one. A new section is only kept once it has a title or a field. To remove a section, click ⋯ at its top right.',
       'Click "+ Add field" in a section to add a field: give it a label (for example "Regiment") and choose a type: short text, paragraph, date, photo, or attachment (a file).',
       'For photo and attachment fields, choose a photo or document already on the card, or upload a new one. Click ✎ to rename, retype, reorder or remove a field.',
     ],
@@ -114,8 +114,8 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     title: 'Section templates',
     image: 'templates.jpg',
     body: [
-      'Click "Save as template" under a section to save its title and fields (not what\'s typed in them) as a template. Next time you click "+ Add section" on any card, choose the template to get the same fields. Sections from a template show a 📋 template tag.',
-      'Changing a section afterwards doesn\'t change its template. To change the template too, click "Update template". You\'ll see what changes, then choose: update every card that uses it, or only sections added from now on.',
+      'Click ⋯ at the top right of a section, then "Save as template", to save its title and fields (not what\'s typed in them) as a template. Next time you click "+ Add section" on any card, choose the template to get the same fields. Sections from a template show a 📋 template tag.',
+      'Changing a section afterwards doesn\'t change its template. To change the template too, choose ⋯ then "Update template". You\'ll see what changes, then choose: update every card that uses it, or only sections added from now on.',
       'When every card is updated, renamed titles and labels are renamed everywhere and new fields are added. A removed field is only removed where it\'s empty; cards that have something filled in keep it.',
       'To edit, create or delete templates, click "Advanced" at the top, then "Templates & backups". A full backup is saved automatically before every template update. Restore one from the Backups tab there.',
     ],

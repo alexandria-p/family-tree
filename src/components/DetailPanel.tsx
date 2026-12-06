@@ -24,6 +24,7 @@ import { fieldInUse, findTemplate, proposedFromSection, saveAsTemplate, sectionF
 import { ApplyTemplateDialog } from './TemplatesDialog';
 import { confirmAction } from './ConfirmDialog';
 import type { CustomSection, DocItem, FieldType, Gender, Person, SectionField } from '../types';
+import { AdvancedMenu } from './AdvancedMenu';
 import { FuzzyDateInput } from './FuzzyDateInput';
 import { Avatar, PanelPersonContext, PField } from './Presence';
 
@@ -618,15 +619,33 @@ function CustomSections({ person, up }: { person: Person; up: Up }) {
   const { tree } = useBoard();
   const [choosing, setChoosing] = useState(false);
   const templates = templatesOf(tree);
+  // A new blank section is only a draft on this screen until it gets a title or a field: it isn't saved or
+  // shared, and it's gone if the card is closed or the page is left before anything is added.
+  const [draft, setDraft] = useState<CustomSection | null>(null);
   const add = (sec: CustomSection) => {
     up((x) => void x.sections.push(sec));
     setChoosing(false);
   };
-  const blank = () => add({ id: uid(), title: '', text: '', fields: [] });
+  const blank = () => {
+    setDraft({ id: uid(), title: '', text: '', fields: [] });
+    setChoosing(false);
+  };
+  const draftUp: Up = (fn) => {
+    if (!draft) return;
+    const copy = structuredClone(person);
+    copy.sections.push(structuredClone(draft));
+    fn(copy);
+    const sec = copy.sections.find((x) => x.id === draft.id);
+    if (!sec) return setDraft(null); // removed
+    if (isBlankSection(sec)) return setDraft(sec);
+    up((x) => void x.sections.push(sec)); // first real change: now it's saved
+    setDraft(null);
+  };
+  const list = draft ? [...person.sections, draft] : person.sections;
   return (
     <>
-      {person.sections.map((s, i) => (
-        <CustomSectionView key={s.id} person={person} section={s} index={i} up={up} />
+      {list.map((s, i) => (
+        <CustomSectionView key={s.id} person={person} section={s} index={i} up={s === draft ? draftUp : up} isDraft={s === draft} />
       ))}
       {choosing ? (
         <div className="add-section-menu item">
@@ -646,7 +665,7 @@ function CustomSections({ person, up }: { person: Person; up: Up }) {
           </button>
         </div>
       ) : (
-        <button className="add section-add" onClick={() => (templates.length ? setChoosing(true) : blank())}>
+        <button className="add section-add" disabled={!!draft} title={draft ? 'Give the new section a title or a field first' : undefined} onClick={() => (templates.length ? setChoosing(true) : blank())}>
           + Add section
         </button>
       )}
@@ -654,13 +673,30 @@ function CustomSections({ person, up }: { person: Person; up: Up }) {
   );
 }
 
-function CustomSectionView({ person, section: s, index: i, up }: { person: Person; section: CustomSection; index: number; up: Up }) {
+const isBlankSection = (s: CustomSection) => !s.title.trim() && !s.text.trim() && !(s.fields ?? []).length;
+
+function CustomSectionView({
+  person,
+  section: s,
+  index: i,
+  up,
+  isDraft = false,
+}: {
+  person: Person;
+  section: CustomSection;
+  index: number;
+  up: Up;
+  isDraft?: boolean;
+}) {
   const { tree, updateBoard } = useBoard();
   const [adding, setAdding] = useState(false);
   const [updating, setUpdating] = useState(false);
   const [saved, setSaved] = useState('');
   const fields = s.fields ?? [];
   const sec = (x: Person) => x.sections[i];
+  // Sections only have a free-text box if they already had text (older cards, cards made from a photo); new
+  // sections are a title plus fields. Decided once, so the box doesn't vanish while its text is being cleared.
+  const [showText] = useState(() => !!s.text.trim());
   const tpl = findTemplate(tree, s.templateId);
   const proposed = updating ? proposedFromSection(tree, s) : undefined;
 
@@ -674,6 +710,16 @@ function CustomSectionView({ person, section: s, index: i, up }: { person: Perso
     flash('Saved as template');
   };
 
+  const removeSection = async () =>
+    // a draft was never saved: just take it away
+    (isDraft ||
+      (await confirmAction({
+        title: `Are you sure you want to remove the section "${s.title || 'Untitled section'}"?`,
+        message: `${[s.text.trim() && 'Its text', fields.length && `${fields.length} field${fields.length === 1 ? '' : 's'}`].filter(Boolean).join(' and ') || 'It'} will be removed from this card. Documents stay under Documents.`,
+        confirmLabel: 'Remove section',
+      }))) &&
+    up((x) => void x.sections.splice(x.sections.findIndex((y) => y.id === s.id), 1));
+
   const addField = (label: string, type: FieldType) =>
     up((x) => {
       const t = sec(x);
@@ -683,24 +729,50 @@ function CustomSectionView({ person, section: s, index: i, up }: { person: Perso
   return (
     <details open className="section custom">
       <summary>
-        {s.title || 'Untitled section'}
-        {tpl && (
-          <span className="tpl-badge" title={`Uses the template "${tpl.title || 'Untitled'}"`}>
-            📋 template
-          </span>
-        )}
+        <span className="section-name">
+          {s.title || (isDraft ? 'New section' : 'Untitled section')}
+          {tpl && (
+            <span className="tpl-badge" title={`Uses the template "${tpl.title || 'Untitled'}"`}>
+              📋 template
+            </span>
+          )}
+        </span>
+        {saved && <span className="saved-flash">✓ {saved}</span>}
+        {/* less-used actions, out of the way; clicks here don't fold the section */}
+        <span className="section-menu" onClick={(e) => e.preventDefault()}>
+          <AdvancedMenu
+            className="dots"
+            align="right"
+            title="Section options"
+            trigger="⋯"
+            items={[
+              ...(isDraft
+                ? []
+                : tpl
+                  ? [
+                      { icon: '📋', label: 'Update template', hint: `Save this section's title and fields into "${tpl.title || 'Untitled'}"`, onClick: () => setUpdating(true) },
+                      { icon: '➕', label: 'Save as new template', hint: 'Save this section as a separate, new template', onClick: saveTemplate },
+                    ]
+                  : [{ icon: '📋', label: 'Save as template', hint: 'Reuse this title and these fields on other cards', onClick: saveTemplate }]),
+              { icon: '🗑', label: 'Remove section', danger: true, onClick: removeSection },
+            ]}
+          />
+        </span>
       </summary>
       <PField k={`section:${s.id}:title`} label="Section title">
         <input
           list="section-titles"
           placeholder="Choose an existing title or type a new one"
+          autoFocus={isDraft}
           value={s.title}
           onChange={(e) => up((x) => void (sec(x).title = e.target.value))}
         />
       </PField>
-      <PField k={`section:${s.id}:text`} label="Text">
-        <textarea rows={3} value={s.text} onChange={(e) => up((x) => void (sec(x).text = e.target.value))} />
-      </PField>
+      {showText && (
+        <PField k={`section:${s.id}:text`} label="Text">
+          <textarea rows={3} value={s.text} onChange={(e) => up((x) => void (sec(x).text = e.target.value))} />
+        </PField>
+      )}
 
       {fields.map((f, fi) => (
         <FieldView
@@ -730,47 +802,11 @@ function CustomSectionView({ person, section: s, index: i, up }: { person: Perso
           onCancel={() => setAdding(false)}
         />
       ) : (
-        <div className="btn-row">
-          <button className="add" onClick={() => setAdding(true)}>
-            + Add field
-          </button>
-          <span className="spacer" />
-          <button
-            className="link danger"
-            onClick={async () =>
-              (await confirmAction({
-                title: `Are you sure you want to remove the section "${s.title || 'Untitled section'}"?`,
-                message: `Its text${fields.length ? ` and ${fields.length} field${fields.length === 1 ? '' : 's'}` : ''} will be removed from this card. Documents stay under Documents.`,
-                confirmLabel: 'Remove section',
-              })) && up((x) => void x.sections.splice(x.sections.findIndex((y) => y.id === s.id), 1))
-            }
-          >
-            Remove section
-          </button>
-        </div>
+        <button className="add add-field-btn" onClick={() => setAdding(true)}>
+          + Add field
+        </button>
       )}
-      <div className="tpl-row">
-        {tpl ? (
-          <>
-            <span className="muted small">Template: {tpl.title || 'Untitled'}</span>
-            <span className="spacer" />
-            <button className="link" onClick={() => setUpdating(true)} title="Save this section's title and fields into the template">
-              Update template
-            </button>
-            <button className="link" onClick={saveTemplate} title="Save this section as a separate, new template">
-              Save as new template
-            </button>
-          </>
-        ) : (
-          <>
-            <span className="spacer" />
-            <button className="link" onClick={saveTemplate} title="Snapshot this section's title and fields for use on other cards">
-              Save as template
-            </button>
-          </>
-        )}
-        {saved && <span className="saved-flash">✓ {saved}</span>}
-      </div>
+      {isDraft && <p className="muted small">Give the section a title or add a field to keep it.</p>}
       {updating && tpl && proposed && (
         <ApplyTemplateDialog
           prev={tpl}
