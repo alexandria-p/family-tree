@@ -1,6 +1,6 @@
 name: Daily health check
 
-# Site up + certificate, data present and not suddenly shrunk, backups recent. A failure emails you.
+# Site up + certificate, data present and not suddenly shrunk, backups recent, locked to signed-out visitors. A failure emails you.
 # Also writes a heartbeat row (a second daily write that keeps the free Supabase project awake).
 on:
   schedule:
@@ -24,6 +24,7 @@ jobs:
           SITE_URL: ${{ vars.SITE_URL }}
           SUPABASE_URL: ${{ vars.SUPABASE_URL || secrets.SUPABASE_URL }}
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
           DROPBOX_APP_KEY: ${{ secrets.DROPBOX_APP_KEY }}
           DROPBOX_APP_SECRET: ${{ secrets.DROPBOX_APP_SECRET }}
           DROPBOX_REFRESH_TOKEN: ${{ secrets.DROPBOX_REFRESH_TOKEN }}

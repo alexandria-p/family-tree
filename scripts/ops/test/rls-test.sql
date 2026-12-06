@@ -26,10 +26,12 @@ begin
 exception when others then
   return true;
 end $$;
+-- (0005 stops new functions being callable by everyone, so these test helpers need saying so)
+grant execute on function pg_temp.act_as(text), pg_temp.expect(boolean, text), pg_temp.fails(text) to public;
 
--- Owner creates a tree and becomes its owner automatically
+-- The seed script (secret key) creates a tree; whoever it names as creator becomes its owner automatically
+insert into public.trees (id, name, created_by) values ('11111111-1111-1111-1111-111111111111', 'Test tree', '00000000-0000-0000-0000-00000000000a');
 select pg_temp.act_as('00000000-0000-0000-0000-00000000000a');
-insert into public.trees (id, name) values ('11111111-1111-1111-1111-111111111111', 'Test tree');
 select pg_temp.expect((select role from public.tree_members where user_id = auth.uid()) = 'owner', 'creator becomes owner');
 insert into public.tree_members (tree_id, user_id, role) values
   ('11111111-1111-1111-1111-111111111111', '00000000-0000-0000-0000-00000000000b', 'editor'),
@@ -83,6 +85,8 @@ select pg_temp.expect(pg_temp.fails($$insert into public.tree_members values ('1
 select pg_temp.expect(pg_temp.fails($$insert into storage.objects (bucket_id, name) values ('tree-files','11111111-1111-1111-1111-111111111111/evil')$$), 'outsider cannot upload files');
 select pg_temp.expect(pg_temp.fails($$insert into storage.objects (bucket_id, name) values ('tree-files','not-a-tree/evil')$$), 'files outside a tree folder are refused');
 select pg_temp.expect(public.storage_used() is null, 'outsider is not told how much storage is used');
+select pg_temp.expect(pg_temp.fails($$insert into public.trees (name, created_by) values ('Mine', auth.uid())$$), 'signed-in users cannot create trees of their own');
+select pg_temp.expect(pg_temp.fails($$select * from public.orphan_files$$), 'signed-in users cannot read the orphan-files list');
 select pg_temp.expect(pg_temp.fails($$select * from public.heartbeat$$), 'signed-in users cannot read the heartbeat table');
 select pg_temp.expect(pg_temp.fails($$insert into public.profiles (id, name) values ('00000000-0000-0000-0000-00000000000a','Spoof')$$), 'cannot write someone else''s profile');
 
@@ -112,6 +116,20 @@ reset role; set role anon; select set_config('request.jwt.claim.sub', '', false)
 select set_config('realtime.topic', 'tree:11111111-1111-1111-1111-111111111111', false);
 select pg_temp.expect(pg_temp.fails($$select * from realtime.messages$$), 'signed-out users cannot use live updates');
 select pg_temp.expect(pg_temp.fails($$select public.storage_used()$$), 'signed-out users cannot ask how much storage is used');
+select pg_temp.expect(pg_temp.fails($$select public.tree_id_from_path('x')$$), 'signed-out users cannot call any function');
+select pg_temp.expect(not exists (
+  select 1 from information_schema.role_table_grants where grantee = 'anon' and table_schema = 'public'
+), 'signed-out users have no access to any table');
+select pg_temp.expect(not exists (
+  select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+  where n.nspname = 'public' and has_function_privilege('anon', p.oid, 'execute')
+), 'signed-out users can call no function');
+reset role;
+create table public.later_table (id int);
+create function public.later_fn() returns int language sql as 'select 1';
+select pg_temp.expect(not has_table_privilege('anon', 'public.later_table', 'select'), 'tables added later start locked to signed-out users');
+select pg_temp.expect(not has_function_privilege('anon', 'public.later_fn()', 'execute'), 'functions added later start locked to signed-out users');
+drop table public.later_table; drop function public.later_fn();
 reset role;
 
 -- Owner: can't remove the last owner; can remove an editor
@@ -121,7 +139,9 @@ delete from public.tree_members where user_id = '00000000-0000-0000-0000-0000000
 select pg_temp.expect((select count(*) from public.tree_members) = 2, 'owner removes a member');
 
 -- Owner deletes the whole tree: members, people and relationships go with it
-insert into public.trees (id, name) values ('22222222-2222-2222-2222-222222222222', 'Second tree');
+reset role;
+insert into public.trees (id, name, created_by) values ('22222222-2222-2222-2222-222222222222', 'Second tree', '00000000-0000-0000-0000-00000000000a');
+select pg_temp.act_as('00000000-0000-0000-0000-00000000000a');
 insert into public.people (tree_id, id, data) values ('22222222-2222-2222-2222-222222222222', 'q1', '{}');
 delete from public.trees where id = '22222222-2222-2222-2222-222222222222';
 select pg_temp.expect(not exists (select 1 from public.tree_members where tree_id = '22222222-2222-2222-2222-222222222222'), 'owner deletes a tree (cascades)');

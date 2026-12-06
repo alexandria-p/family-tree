@@ -23,7 +23,7 @@ export function supabase() {
   }
 
   // A stable sort for paging, by each table's primary key (supabase/migrations/0001_init.sql).
-  const ORDER = { trees: 'created_at,id', tree_members: 'tree_id,user_id', heartbeat: 'source' };
+  const ORDER = { trees: 'created_at,id', tree_members: 'tree_id,user_id', heartbeat: 'source', orphan_files: 'path' };
   return {
     url,
     /** Every row of a table (paged), optionally filtered with a PostgREST query string. */
@@ -60,6 +60,21 @@ export function supabase() {
         const page = await res.json();
         out.push(...page.filter((f) => f.id)); // entries without an id are sub-folders
         if (page.length < 1000) return out;
+      }
+    },
+    /** Delete rows matching a PostgREST filter (a filter is required, so a mistake can't empty a table). */
+    async deleteRows(table, filter) {
+      if (!filter) throw new Error('deleteRows needs a filter');
+      await req(`/rest/v1/${table}?${filter}`, { method: 'DELETE', headers: { Prefer: 'return=minimal' } });
+    },
+    /** Delete files from the bucket by full path ("<tree id>/<file id>"). */
+    async deleteFiles(paths) {
+      for (let i = 0; i < paths.length; i += 100) {
+        await req(`/storage/v1/object/${BUCKET}`, {
+          method: 'DELETE',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ prefixes: paths.slice(i, i + 100) }),
+        });
       }
     },
     async download(path) {
