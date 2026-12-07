@@ -36,8 +36,7 @@ export function HistoryDialog({
           <h2 id="history-title">🕘 History</h2>
           <p className="muted small">
             Your own changes from the last hour, most recent at the top, with the time each was made (other people's aren't listed, and the list starts again when the page is
-            reloaded). "Undo only this" takes back just that change and keeps everything you did after it; "Undo back to here" takes back that change and everything after it; "Redo" puts undone changes back. Removed things also stay in
-            the recycle bin for 30 days.
+            reloaded).
           </p>
           {!past.length && !future.length ? (
             <p className="muted bin-empty">Nothing yet — your changes will be listed here.</p>
