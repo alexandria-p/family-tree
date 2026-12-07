@@ -113,7 +113,7 @@ async function storeUpload(file: File): Promise<DocItem> {
  * Upload files, telling the person (once, for all of them) about any that couldn't be: too big, or the
  * upload failed. Returns the documents for the ones that worked, in order.
  */
-async function uploadFiles(files: File[]): Promise<DocItem[]> {
+export async function uploadFiles(files: File[]): Promise<DocItem[]> {
   const results = await Promise.allSettled(files.map(storeUpload));
   const failed = results.flatMap((r, i) =>
     r.status === 'rejected' ? [`${files[i].name}: ${r.reason instanceof UploadRefused ? r.reason.message : 'the upload failed.'}`] : [],

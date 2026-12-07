@@ -140,6 +140,7 @@ textarea { resize: vertical; }
 .profile-pick { font-size: 11px; padding: 2px; }
 .panel-scroll { overflow-y: auto; padding: 4px 16px 40px; flex: 1; }
 .panel-footer { margin-top: 24px; } /* the last section's own line is enough above it */
+.panel-footer > button { width: 100%; }
 .section { border-bottom: 1px solid var(--line); padding: 10px 0; }
 .section > summary { font-weight: 700; cursor: pointer; padding: 4px 0; list-style-position: outside; }
 .section.custom > summary { color: var(--accent); }

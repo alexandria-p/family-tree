@@ -104,7 +104,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
       'Write your card one of two ways: (A) with labels such as "Born: 12 March 1891", which are matched automatically, or (B) one item per row. Any other label, such as "Place of birth:", becomes a section. "Print blank cards" gives you a template.',
       'Next, check where each row goes. Rows are outlined on the photo in the colour of their field. Tap a row, or use its dropdown, to move it to another field, a section, or "Don\'t use". Rows that start with a relationship word ("Wife:", "Son -", "Daughter of…") are matched to that relative automatically, even if a letter was misread. You can also choose a relative, such as "Wife" or "Son", from the dropdown: that row becomes a person of their own, with their own card connected to this one. Fix any misread text there too. If a row also shows "Other reading", that\'s how the second reader saw it: click "Use this instead" if it\'s closer.',
       'Rows like "Wife: Edith Whitmore (née Hale)", "Father: …" or "Children: Tom and Ann" become cards of their own, connected to this person, with their gender worked out from the word used. If someone with that name is already on the board, it connects to that card instead. You can change this, or keep them as a note, when you check the details.',
-      'Finally, check the details and click "Create card".',
+      'Finally, check the details and click "Create card". The photo itself is kept on the new card, under Documents, as "Original index card (photo)".',
     ],
   },
   {

@@ -43,7 +43,7 @@ import type { EdgeRoute, ParentLink, Person, Relationship, Tree, Union } from '.
 import type { ParsedRecord } from './ocr';
 import { useIsTouch, useMediaQuery } from './useMedia';
 import { PersonCard, type PersonNode } from './components/PersonCard';
-import { DetailPanel } from './components/DetailPanel';
+import { DetailPanel, uploadFiles } from './components/DetailPanel';
 import { RelationshipDialog } from './components/RelationshipDialog';
 import { PhotoImportDialog } from './components/PhotoImportDialog';
 import { ProfileDialog } from './components/ProfileDialog';
@@ -801,11 +801,16 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
     openPerson(p.id);
   };
 
-  const createFromPhoto = (r: ParsedRecord) => {
+  const createFromPhoto = async (r: ParsedRecord, photo: File | null) => {
+    // the photo the card was read from goes on the card too (uploaded first, so card and photo are one undo step;
+    // if it can't be uploaded, the person is told and the card is made without it)
+    const [scan] = photo ? await uploadFiles([photo]) : [];
+    if (scan) scan.name = 'Original index card (photo)';
     const { jobs, sections, relatives, ...fields } = r;
     const notes = relatives.filter((x) => x.action === 'note');
     const p = newPerson(viewportCenter(), {
       ...fields,
+      ...(scan ? { documents: [scan] } : {}),
       jobs: jobs.map((title) => ({ id: uid(), title, start: {}, end: {} })),
       sections: [
         ...sections.map((s) => ({ id: uid(), title: s.title, text: s.text })),
