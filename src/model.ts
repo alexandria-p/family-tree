@@ -112,6 +112,16 @@ export function unionTitle(u: Union): string {
   return unionKindLabel[u.unionKind];
 }
 
+/** When a couple married / got together and how it ended, e.g. "Married 12 Jun 1950 · Divorced 1962" ('' if nothing is known). */
+export function unionDates(u: Union): string {
+  return [
+    formatDate(u.start) && `${u.unionKind === 'married' ? 'Married' : 'From'} ${formatDate(u.start)}`,
+    u.endReason && formatDate(u.end) && `${endReasonLabel[u.endReason].replace(/ \(.*\)/, '')} ${formatDate(u.end)}`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
 /** Short label shown on the line between two people. */
 export function unionEdgeLabel(u: Union): string {
   const bits: string[] = [];

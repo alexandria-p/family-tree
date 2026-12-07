@@ -4,18 +4,16 @@ import { CARD_WARN_BYTES, LIMIT, MAX_FILE_MB, cardBytes, fileTooBig, sizeLabel }
 import { useBoard } from '../context';
 import { usePrefs } from '../prefs';
 import {
-  dateKey,
   displayName,
   formatDate,
   immediateFamily,
   isImage,
   lifespan,
   parentLinks,
-  unionTitle,
+  unionDates,
   unionsOf,
   otherSide,
   uid,
-  endReasonLabel,
   attachmentUses,
   attachmentFieldUses,
   personDocs,
@@ -35,7 +33,7 @@ import {
 import { makeDisplayCopy, stripMetadata } from '../images';
 import { addStorageUsage, wouldOverfill } from '../storageUsage';
 import { UploadError } from '../cloud';
-import { deleteDocFiles, storage, useFileUrl } from '../storage';
+import { deleteDocFiles, retireDocFiles, storage, useFileUrl } from '../storage';
 import { fieldInUse, findTemplate, proposedFromSection, saveAsTemplate, sectionFromTemplate, templatesOf, updateTemplateFromSection } from '../templates';
 import { ApplyTemplateDialog } from './TemplatesDialog';
 import { confirmAction, tellUser } from './ConfirmDialog';
@@ -145,14 +143,15 @@ const genderIcon = (p: Person) => ({ female: '♀', male: '♂', other: '⚥', u
 let chosenView: 'edit' | 'read' | null = null;
 
 export function DetailPanel({ personId, onClose }: { personId: string; onClose: () => void }) {
-  const { tree, peers, updatePerson, deletePerson, updatePresence, setLeaveGuard } = useBoard();
+  const { tree, peers, updatePerson, deletePerson, updatePresence, setLeaveGuard, readOnly } = useBoard();
   useEffect(() => {
     setLeaveGuard(stopIfUnfinished);
     return () => setLeaveGuard(null);
   }, [setLeaveGuard]);
   const { cardView } = usePrefs();
   // Read or edit: starts as the person's preference, and stays as chosen while they move between cards
-  const [view, setViewState] = useState<'edit' | 'read'>(chosenView ?? cardView);
+  const [chosen, setViewState] = useState<'edit' | 'read'>(chosenView ?? cardView);
+  const view = readOnly ? 'read' : chosen; // viewers can't change anything, so they always see Read
   const setView = (v: 'edit' | 'read') => setViewState((chosenView = v));
   const p = tree.people[personId];
   if (!p) return null;
@@ -194,6 +193,9 @@ export function DetailPanel({ personId, onClose }: { personId: string; onClose: 
             <span className="close-back">← Back to tree</span>
           </button>
         </header>
+        {readOnly ? (
+          <p className="view-only-note muted small">You can view this family tree, but not change it.</p>
+        ) : (
         <div className="view-tabs" role="tablist" aria-label="View">
           <button role="tab" className={view === 'edit' ? 'on' : ''} aria-selected={view === 'edit'} onClick={() => switchTo('edit')}>
             ✎ Edit
@@ -202,6 +204,7 @@ export function DetailPanel({ personId, onClose }: { personId: string; onClose: 
             👁 Read
           </button>
         </div>
+        )}
 
         <div className="panel-scroll">
           {cardSize > CARD_WARN_BYTES && (
@@ -259,7 +262,6 @@ export function DetailPanel({ personId, onClose }: { personId: string; onClose: 
           </details>
 
           <FamilySection person={p} />
-          <RelationshipsSection person={p} />
           <JobsSection person={p} up={up} />
           <CustomSections person={p} up={up} />
           {/* always the last section: every file on this card, wherever it's used */}
@@ -360,7 +362,9 @@ function FamilySection({ person }: { person: Person }) {
   return (
     <details open className="section">
       <summary>Immediate family</summary>
-      {groups.length === 0 && <p className="muted">No relationships yet. Drag from the dot on one card to another card to connect people.</p>}
+      {groups.length === 0 && (
+        <p className="muted">No family yet. Click "+ Add relationship", or drag from the dot on one card to another card.</p>
+      )}
       {groups.map((g) => (
         <div key={g.label} className="family-group">
           <h4>{g.label}</h4>
@@ -377,6 +381,7 @@ function FamilySection({ person }: { person: Person }) {
                     }}
                   >
                     <span className="chip-role">{role}</span> {displayName(tree.people[id])}
+                    {rel?.kind === 'union' && unionDates(rel) && <span className="chip-date">{unionDates(rel)}</span>}
                   </button>
                   {rel && (
                     <>
@@ -404,42 +409,6 @@ function FamilySection({ person }: { person: Person }) {
           </div>
         </div>
       ))}
-    </details>
-  );
-}
-
-function RelationshipsSection({ person }: { person: Person }) {
-  const { tree, openRelDialog } = useBoard();
-  const us = unionsOf(tree, person.id).sort((a, b) => dateKey(a.start) - dateKey(b.start));
-  const links = parentLinks(tree).filter((r) => r.childId === person.id || r.parentId === person.id);
-  return (
-    <details className="section">
-      <summary>Marriages & relationships</summary>
-      {us.map((u) => (
-        <button key={u.id} className="rel-row" onClick={() => openRelDialog({ mode: 'edit', relId: u.id })}>
-          <strong>{unionTitle(u)}</strong> — {displayName(tree.people[otherSide(u, person.id)])}
-          <div className="muted small">
-            {u.unionKind === 'married' ? 'Married' : 'From'}: {formatDate(u.start) || 'unknown'}
-            {u.endReason && (
-              <>
-                {' · '}
-                {endReasonLabel[u.endReason]}
-                {formatDate(u.end) && `: ${formatDate(u.end)}`}
-              </>
-            )}
-          </div>
-        </button>
-      ))}
-      {links.map((r) => (
-        <button key={r.id} className="rel-row" onClick={() => openRelDialog({ mode: 'edit', relId: r.id })}>
-          {r.childId === person.id ? (
-            <>Child of <strong>{displayName(tree.people[r.parentId])}</strong></>
-          ) : (
-            <>Parent of <strong>{displayName(tree.people[r.childId])}</strong></>
-          )}
-        </button>
-      ))}
-      {us.length === 0 && links.length === 0 && <p className="muted">None recorded.</p>}
       <button className="add" onClick={() => openRelDialog({ mode: 'create', aId: person.id })}>
         + Add relationship
       </button>
@@ -799,7 +768,7 @@ function DocRow({
         if (!doc.link || doc.broken) describe(d);
         setDocSections(d, sections);
       });
-      if (newFile && oldFileId) void deleteDocFiles(oldFiles);
+      if (newFile && oldFileId) retireDocFiles(oldFiles); // deleted later, so undo can bring it back
     }
     setDraft(null);
   };
@@ -836,7 +805,7 @@ function DocRow({
         if (t.people[person.id]) dropDocs(t.people[person.id], new Set([doc.id]));
       });
     else up((x) => dropDocs(x, new Set([doc.id])));
-    await deleteDocFiles(doc);
+    retireDocFiles(doc); // deleted later, so undo can bring it back
   };
 
   return (

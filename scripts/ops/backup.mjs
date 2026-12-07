@@ -13,7 +13,11 @@
  *    GitHub artifact.
  *    BACKUP_KIND=pre-deploy (run by deploy.yml before the site is updated) saves to the `pre-deploy`
  *    sub-folder instead, named with the time and commit, and keeps the newest 30 there.
- * 5. Writes a heartbeat row (a real database write each night keeps the free Supabase project awake).
+ * 5. Nightly only: deletes files no card uses any more (removed or replaced documents, undone uploads).
+ *    A file is only deleted once it has been unused for two nightly backups in a row (so it is in at least
+ *    one backup) — the first night it is noted in the orphan_files table. It never deletes more than half
+ *    of a tree's files in one night, and nothing from a tree with no people (that would look like an accident).
+ * 6. Writes a heartbeat row (a real database write each night keeps the free Supabase project awake).
  *
  * Logs only counts and sizes — never family data.
  */
@@ -35,6 +39,16 @@ const trees = await db.rows('trees');
 const profiles = await db.rows('profiles');
 const out = { format: 'family-tree-backup', version: 1, createdAt: started.toISOString(), profiles, trees: [] };
 const totals = { trees: trees.length, people: 0, relationships: 0, templates: 0, files: 0, fileBytes: 0, missingFiles: 0 };
+const fileUse = []; // per tree: files in this backup, and every string the tree's data contains
+
+/** Every string anywhere in a value (file ids are stored as strings in documents; scanning all of them means a
+ *  file is never mistaken for unused just because a future version keeps its id somewhere new). */
+function strings(v, into = new Set()) {
+  if (typeof v === 'string') into.add(v);
+  else if (Array.isArray(v)) v.forEach((x) => strings(x, into));
+  else if (v && typeof v === 'object') Object.values(v).forEach((x) => strings(x, into));
+  return into;
+}
 
 for (const t of trees) {
   const q = `tree_id=eq.${t.id}`;
@@ -56,6 +70,7 @@ for (const t of trees) {
       console.warn(`could not download a file (${e.message.slice(0, 120)})`);
     }
   }
+  fileUse.push({ tree: t.id, people: people.length, files: Object.keys(files), used: strings([people, rels, tpls].map((rows) => rows.map((r) => r.data))) });
   totals.people += people.length;
   totals.relationships += rels.length;
   totals.templates += tpls.length;
@@ -110,8 +125,57 @@ if (dbx) {
 output('destination', destination);
 output('file', name);
 
-// ---- 5. heartbeat
-const details = { file: name, bytes: body.length, encrypted: !!recipient, destination, ...totals, seconds: Math.round((Date.now() - started) / 1000) };
+// ---- 5. unused files (nightly only, and only now that this backup is safely saved)
+const ORPHAN_MIN_AGE = 20 * 3600 * 1000; // seen unused on an earlier night (backups run ~24 h apart)
+const cleanup = { noted: 0, deleted: 0, deletedBytes: 0, skipped: [] };
+if (!preDeploy) {
+  try {
+    const known = new Map((await db.rows('orphan_files')).map((r) => [r.path, new Date(r.first_seen)]));
+    const unusedNow = new Set();
+    const toDelete = [];
+    for (const [i, u] of fileUse.entries()) {
+      const unused = u.files.filter((f) => !u.used.has(f));
+      if (!unused.length) continue;
+      if (!u.people) {
+        cleanup.skipped.push(`Tree ${i + 1} has no people — left its ${unused.length} file(s) alone`);
+        continue;
+      }
+      if (unused.length > 2 && unused.length > u.files.length / 2) {
+        cleanup.skipped.push(`Tree ${i + 1}: ${unused.length} of ${u.files.length} files look unused — too many to be normal, so none were deleted. Check the tree looks right.`);
+        process.exitCode = 1; // backup saved; this just makes sure you hear about it
+        continue;
+      }
+      for (const f of unused) {
+        const path = `${u.tree}/${f}`;
+        unusedNow.add(path);
+        const since = known.get(path);
+        if (since && started - since >= ORPHAN_MIN_AGE) toDelete.push(path);
+        else if (!since) {
+          await db.upsert('orphan_files', { path, first_seen: started.toISOString() });
+          cleanup.noted++;
+        }
+      }
+    }
+    const sizes = new Map(out.trees.flatMap((t) => Object.entries(t.export.files).map(([f, d]) => [`${t.id}/${f}`, Math.floor((d.length - d.indexOf(',') - 1) * 0.75)])));
+    if (toDelete.length) {
+      await db.deleteFiles(toDelete);
+      cleanup.deleted = toDelete.length;
+      cleanup.deletedBytes = toDelete.reduce((n, p) => n + (sizes.get(p) ?? 0), 0);
+    }
+    // Forget files that are gone or in use again (e.g. an undo put the document back).
+    const forget = [...known.keys()].filter((p) => !unusedNow.has(p) || toDelete.includes(p));
+    for (let i = 0; i < forget.length; i += 50) {
+      const list = forget.slice(i, i + 50).map((p) => `"${p.replace(/"/g, '')}"`).join(',');
+      await db.deleteRows('orphan_files', `path=in.(${encodeURIComponent(list)})`);
+    }
+  } catch (e) {
+    cleanup.skipped.push(`Clean-up of unused files failed: ${e.message.slice(0, 200)}`);
+    process.exitCode = 1;
+  }
+}
+
+// ---- 6. heartbeat
+const details = { file: name, bytes: body.length, encrypted: !!recipient, destination, ...totals, unusedDeleted: cleanup.deleted, unusedNoted: cleanup.noted, seconds: Math.round((Date.now() - started) / 1000) };
 await db.upsert('heartbeat', { source: preDeploy ? 'pre-deploy-backup' : 'nightly-backup', last_run: new Date().toISOString(), details });
 
 const mb = (n) => (n / 1048576).toFixed(1) + ' MB';
@@ -129,6 +193,9 @@ summary(
     `| Files | ${totals.files} (${mb(totals.fileBytes)})${totals.missingFiles ? ` — ⚠️ ${totals.missingFiles} could not be downloaded` : ''} |`,
     `| Backup size | ${mb(body.length)}${recipient ? ' (encrypted)' : ''} |`,
     pruned.length ? `| Old backups removed | ${pruned.length} |` : '',
+    cleanup.deleted ? `| Unused files deleted | ${cleanup.deleted} (${mb(cleanup.deletedBytes)}) — they are in earlier backups |` : '',
+    cleanup.noted ? `| Unused files noticed | ${cleanup.noted} (deleted tomorrow night if still unused) |` : '',
+    ...cleanup.skipped.map((m) => `| ⚠️ | ${m} |`),
   ]
     .filter(Boolean)
     .join('\n'),

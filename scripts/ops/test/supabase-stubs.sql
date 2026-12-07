@@ -19,6 +19,8 @@ alter table storage.objects enable row level security;
 grant usage on schema storage to anon, authenticated, service_role;
 grant all on storage.objects, storage.buckets to anon, authenticated, service_role;
 grant usage on schema public to anon, authenticated, service_role;
+-- Worst case: assume the project lets API users create things in public (migration 0005 must take it away).
+grant create on schema public to anon, authenticated;
 -- Simulates "Grant API access to new tables automatically" = OFF: tables get no automatic grants,
 -- so the migration must grant exactly what it needs. (Functions keep Postgres' default PUBLIC execute.)
 do $$ begin

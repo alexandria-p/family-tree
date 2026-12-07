@@ -9,6 +9,8 @@ export interface BoardCtx {
   me: Me;
   peers: Peer[];
   openPersonId: string | null;
+  /** A viewer: can look at the tree but not change it. */
+  readOnly: boolean;
   updatePerson: (id: string, fn: (p: Person) => void) => void;
   addPerson: (p: Person) => void;
   deletePerson: (id: string) => void;

@@ -5,7 +5,9 @@
  *  - Supabase can't be reached;
  *  - a tree's people/relationship/file counts dropped sharply since the last check (accidental mass deletion);
  *  - the nightly backup hasn't succeeded in the last 26 hours (its heartbeat is stale), or
- *    the newest Dropbox backup is missing/old/suspiciously small.
+ *    the newest Dropbox backup is missing/old/suspiciously small;
+ *  - anything answers a signed-out visitor: sign-ups or anonymous sign-ins on, a table, function, file or
+ *    GraphQL listing reachable with only the public key.
  * Then writes its own heartbeat (a second daily database write keeps the free Supabase project awake).
  * Logs only counts — never family data.
  */
@@ -41,6 +43,12 @@ if (site) {
     });
     if (days > 14) ok(`HTTPS certificate valid for ${Math.floor(days)} more days`);
     else bad(`HTTPS certificate expires in ${Math.floor(days)} days`);
+    // Passwords only travel encrypted: the plain http:// address must send people to https://.
+    if (!site.startsWith('https://')) bad('SITE_URL should be the https:// address');
+    const plain = await fetch(site.replace(/^https:/, 'http:'), { redirect: 'manual' });
+    const to = plain.headers.get('location') ?? '';
+    if (plain.status >= 300 && plain.status < 400 && to.startsWith('https://')) ok('http:// redirects to https:// (passwords travel encrypted)');
+    else bad(`The http:// address doesn't redirect to https:// (${plain.status}) — tick "Enforce HTTPS" in Settings → Pages`);
   } catch (e) {
     bad(`Site check failed: ${e.message}`);
   }
@@ -109,7 +117,60 @@ try {
   bad(`Dropbox check failed: ${e.message}`);
 }
 
-// ---- 4. heartbeat (keeps Supabase awake; stores counts for tomorrow's comparison)
+// ---- 4. locked to signed-out visitors: try what anyone on the internet could try, with only the public
+// (publishable) key that every visitor's browser has. Each must be refused or come back empty.
+const pubKey = env('SUPABASE_PUBLISHABLE_KEY', { required: false });
+const url = env('SUPABASE_URL', { required: false })?.replace(/\/+$/, '');
+if (pubKey && url) {
+  const asVisitor = async (path, init = {}) => {
+    const res = await fetch(url + path, { ...init, headers: { apikey: pubKey, 'Content-Type': 'application/json', ...init.headers } });
+    let body = null;
+    try {
+      body = await res.json();
+    } catch {
+      /* not JSON */
+    }
+    return { ok: res.ok, status: res.status, body };
+  };
+  const leaked = (r) => r.ok && (Array.isArray(r.body) ? r.body.length > 0 : r.body != null);
+  const open = [];
+  try {
+    const s = await asVisitor('/auth/v1/settings');
+    if (!s.ok) open.push(`could not read the sign-in settings (${s.status})`);
+    else {
+      if (s.body.disable_signup !== true) open.push('anyone can make an account — turn off "Allow new users to sign up" (Authentication → Sign In / Providers)');
+      if (s.body.external?.anonymous_users === true) open.push('anonymous sign-ins are on — turn off "Allow anonymous sign-ins" (Authentication → Sign In / Providers)');
+    }
+    for (const t of ['trees', 'tree_members', 'people', 'relationships', 'section_templates', 'profiles', 'heartbeat', 'orphan_files']) {
+      const r = await asVisitor(`/rest/v1/${t}?select=*&limit=1`);
+      if (leaked(r)) open.push(`the ${t} table can be read without signing in`);
+      else if (r.ok) warn(`Signed-out visitors may query the ${t} table (it returned nothing, but should refuse)`);
+    }
+    for (const f of ['storage_used', 'tree_role', 'is_tree_member', 'tree_id_from_path']) {
+      const r = await asVisitor(`/rest/v1/rpc/${f}`, { method: 'POST', body: '{}' });
+      if (r.ok) open.push(`the ${f} function can be called without signing in`);
+    }
+    const list = await asVisitor(`/storage/v1/object/list/tree-files`, { method: 'POST', body: JSON.stringify({ prefix: '', limit: 1 }) });
+    if (leaked(list)) open.push('the file list can be read without signing in');
+    const someFile = db && Object.keys(counts).length ? (await db.listFiles(Object.keys(counts)[0]))[0] : null;
+    if (someFile) {
+      const path = `${Object.keys(counts)[0]}/${someFile.name}`;
+      for (const kind of ['public', 'authenticated']) {
+        const r = await fetch(`${url}/storage/v1/object/${kind}/tree-files/${path}`, { headers: { apikey: pubKey } });
+        if (r.ok) open.push(`files can be downloaded without signing in (${kind} link)`);
+      }
+    }
+    const gql = await asVisitor('/graphql/v1', { method: 'POST', body: JSON.stringify({ query: '{ __schema { queryType { fields { name } } } }' }) });
+    const fields = gql.ok ? (gql.body?.data?.__schema?.queryType?.fields ?? []).map((x) => x.name) : [];
+    if (fields.some((n) => /Collection$/.test(n))) open.push(`tables are listed in GraphQL without signing in (${fields.filter((n) => /Collection$/.test(n)).join(', ')})`);
+    if (open.length) open.forEach((o) => bad(`Not locked: ${o}`));
+    else ok('Signed-out visitors are refused: sign-ups off, no tables, functions, files or GraphQL without signing in');
+  } catch (e) {
+    bad(`Lock check failed: ${e.message}`);
+  }
+} else warn('SUPABASE_PUBLISHABLE_KEY not set for the health check — skipped the signed-out lock check');
+
+// ---- 5. heartbeat (keeps Supabase awake; stores counts for tomorrow's comparison)
 if (db) {
   try {
     await db.upsert('heartbeat', { source: 'health-check', last_run: new Date().toISOString(), details: { ok: !problems.length, problems: problems.length, counts } });

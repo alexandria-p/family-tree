@@ -34,6 +34,20 @@ const rememberStorage = {
   },
 };
 
+/**
+ * Passwords and session tokens may only travel encrypted (HTTPS). Plain http is allowed only to this
+ * computer (local testing). Sign-in and password changes refuse to send anything otherwise.
+ */
+const isLocal = (u: URL) => ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname);
+export function connectionIsEncrypted(): boolean {
+  if (!url) return false;
+  const api = new URL(url);
+  const page = new URL(location.href);
+  return (api.protocol === 'https:' || isLocal(api)) && (page.protocol === 'https:' || isLocal(page));
+}
+export const NOT_ENCRYPTED_MESSAGE =
+  "This page isn't using a secure (https) connection, so your password won't be sent. Open the site's https:// address instead.";
+
 export const supabase: SupabaseClient | null =
   url && key
     ? createClient(url, key, {

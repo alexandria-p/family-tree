@@ -41,6 +41,7 @@ jobs:
       group: live-database
       cancel-in-progress: false
     runs-on: ubuntu-latest
+    environment: Production # secrets live here; only the main branch may use them
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7

@@ -27,6 +27,7 @@ jobs:
   backup:
     if: ${{ !inputs.skip_backup }}
     runs-on: ubuntu-latest
+    environment: Production # secrets live here; only the main branch may use them
     timeout-minutes: 60
     permissions:
       contents: read
@@ -63,6 +64,7 @@ jobs:
     needs: backup
     if: ${{ !cancelled() && (needs.backup.result == 'success' || (needs.backup.result == 'skipped' && inputs.skip_backup)) }}
     runs-on: ubuntu-latest
+    environment: Production # secrets live here; only the main branch may use them
     timeout-minutes: 15
     permissions:
       contents: read
@@ -98,6 +100,10 @@ jobs:
             echo "::error::Set the SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY variables (Settings → Secrets and variables → Actions → Variables)."
             exit 1
           fi
+          case "$URL" in https://*) ;; *)
+            echo "::error::SUPABASE_URL must start with https:// (passwords and data must travel encrypted)."
+            exit 1;;
+          esac
         env:
           URL: ${{ vars.SUPABASE_URL }}
           KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}

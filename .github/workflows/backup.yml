@@ -17,6 +17,7 @@ concurrency:
 jobs:
   backup:
     runs-on: ubuntu-latest
+    environment: Production # secrets live here; only the main branch may use them
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7

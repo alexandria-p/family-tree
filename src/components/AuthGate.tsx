@@ -5,7 +5,7 @@ import { loadPrefs } from '../prefs';
 import type { Session } from '@supabase/supabase-js';
 import { PEER_COLORS, type Me } from '../collab';
 import { uid } from '../model';
-import { LOCAL_DEMO, MIN_PASSWORD, REMEMBER_KEY, supabase, toLoginEmail } from '../supabase';
+import { connectionIsEncrypted, LOCAL_DEMO, MIN_PASSWORD, NOT_ENCRYPTED_MESSAGE, REMEMBER_KEY, supabase, toLoginEmail } from '../supabase';
 
 /**
  * Wraps the app: sign-in screen → (first sign-in) choose your own password → load your profile → app.
@@ -98,6 +98,7 @@ function LoginScreen({ onSignedIn, demo }: { onSignedIn: (password: string) => v
     e.preventDefault();
     if (!supabase || busy || demo) return;
     setError('');
+    if (!connectionIsEncrypted()) return setError(NOT_ENCRYPTED_MESSAGE);
     setBusy(true);
     localStorage.setItem(REMEMBER_KEY, remember ? '1' : '0'); // read by the session storage in src/supabase.ts
     const { error } = await supabase.auth.signInWithPassword({ email: toLoginEmail(name), password });
@@ -184,6 +185,7 @@ function ChangePasswordScreen({ previous }: { previous: string }) {
     if (pw.length < MIN_PASSWORD) return setError(`Use at least ${MIN_PASSWORD} characters.`);
     if (pw !== pw2) return setError("The two passwords don't match.");
     if (previous && pw === previous) return setError('Choose a new password, not the one you were given.');
+    if (!connectionIsEncrypted()) return setError(NOT_ENCRYPTED_MESSAGE);
     setBusy(true);
     const { error } = await supabase.auth.updateUser({ password: pw, data: { must_change_password: false } });
     setBusy(false);
