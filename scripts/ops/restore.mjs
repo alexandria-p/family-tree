@@ -143,7 +143,7 @@ for (const [i, t] of backup.trees.entries()) {
   const members = (t.members ?? []).filter((m) => has(m.userId)).map((m) => ({ tree_id: t.id, user_id: user(m.userId), role: m.role }));
   const reads = (t.chatReads ?? [])
     .filter((r) => has(r.userId))
-    .map((r) => ({ tree_id: t.id, user_id: user(r.userId), last_read_at: r.lastReadAt, seen: r.seen ?? [] }));
+    .map((r) => ({ tree_id: t.id, user_id: user(r.userId), last_read_at: r.lastReadAt, ...(r.chatReadAt ? { chat_read_at: r.chatReadAt } : {}), seen: r.seen ?? [] }));
   if (members.length < (t.members ?? []).length) warnings.push(`${label}: ${(t.members ?? []).length - members.length} member(s) no longer have a sign-in account, so can't be added back`);
   if (skippedChat) warnings.push(`${label}: ${skippedChat} chat message(s) by people who no longer have an account were skipped`);
   if (!members.some((m) => m.role === 'owner')) warnings.push(`${label}: none of its owners in the backup still has an account — its current members are kept`);

@@ -87,9 +87,10 @@ export function TutorialDialog({ onClose }: { onClose: () => void }) {
         {step ? (
           <>
             {step.image && (
-              <div className="tutorial-shot">
+              <picture className="tutorial-shot">
+                <source media="(max-width: 640px)" srcSet={`${import.meta.env.BASE_URL}tutorial/phone/${step.image}`} />
                 <img src={`${import.meta.env.BASE_URL}tutorial/${step.image}`} alt={step.title} />
-              </div>
+              </picture>
             )}
             <h2>{step.title}</h2>
             {step.body.map((p) => (
@@ -109,10 +110,9 @@ export function TutorialDialog({ onClose }: { onClose: () => void }) {
               🎉
             </div>
             <h2>That's the basics</h2>
-            <p>You can now add cards, connect people, arrange the tree, add your own sections and fields, set your preferences, and fill in and read a card.</p>
             <p>
-              <strong>View the advanced tutorial?</strong> It covers the rest: cards from photos, immediate family, jobs, section
-              templates, documents and pictures, working together, signing in, and saving and backups.
+              <strong>View the advanced tutorial?</strong> It covers cards from photos, family, jobs, templates, documents, working together, chat, the
+              recycle bin and backups.
             </p>
             <p className="muted small">You can open the tutorial again at any time with "View tutorial" at the top (the book button on a phone).</p>
           </div>

@@ -242,8 +242,9 @@ export interface ChatLoad {
   messages: ChatMessage[];
   /** There are chat messages older than the ones loaded. */
   hasOlder: boolean;
-  /** Everything up to this was read; plus the ids in `seen`. */
+  /** Everything up to this was read; chat messages (not comments) up to `chatRead`; plus the ids in `seen`. */
   lastRead: string | null;
+  chatRead: string | null;
   seen: string[];
 }
 
@@ -252,15 +253,16 @@ export async function loadChat(treeId: string, userId: string): Promise<ChatLoad
   const [chat, comments, read] = await Promise.all([
     sb().from('chat_messages').select(CHAT_COLS).eq('tree_id', treeId).is('person_id', null).order('created_at', { ascending: false }).limit(CHAT_PAGE),
     sb().from('chat_messages').select(CHAT_COLS).eq('tree_id', treeId).not('person_id', 'is', null).order('created_at', { ascending: false }).limit(COMMENTS_MAX),
-    sb().from('chat_reads').select('last_read_at, seen').eq('tree_id', treeId).eq('user_id', userId).maybeSingle(),
+    sb().from('chat_reads').select('last_read_at, chat_read_at, seen').eq('tree_id', treeId).eq('user_id', userId).maybeSingle(),
   ]);
-  if (noTable(chat.error)) return { messages: [], hasOlder: false, lastRead: null, seen: [] };
+  if (noTable(chat.error)) return { messages: [], hasOlder: false, lastRead: null, chatRead: null, seen: [] };
   fail("Couldn't load the chat", chat.error ?? comments.error);
   const rows = [...((chat.data ?? []) as ChatRow[]), ...((comments.data ?? []) as ChatRow[])].map(fromRow);
   return {
     messages: rows.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id)),
     hasOlder: (chat.data?.length ?? 0) === CHAT_PAGE,
     lastRead: (read.data?.last_read_at as string | undefined) ?? null,
+    chatRead: (read.data?.chat_read_at as string | undefined) ?? null,
     seen: Array.isArray(read.data?.seen) ? (read.data.seen as string[]) : [],
   };
 }
@@ -306,8 +308,8 @@ export async function deleteChatMessage(treeId: string, id: string): Promise<voi
   fail("Couldn't delete the message", error);
 }
 
-export async function setChatRead(treeId: string, userId: string, at: string | null, seen: string[]): Promise<void> {
-  const row = { tree_id: treeId, user_id: userId, seen, ...(at ? { last_read_at: at } : { last_read_at: new Date(0).toISOString() }) };
+export async function setChatRead(treeId: string, userId: string, r: { lastRead: string | null; chatRead: string | null; seen: string[] }): Promise<void> {
+  const row = { tree_id: treeId, user_id: userId, seen: r.seen, last_read_at: r.lastRead ?? new Date(0).toISOString(), chat_read_at: r.chatRead };
   const { error } = await sb().from('chat_reads').upsert(row, { onConflict: 'tree_id,user_id' });
   if (!noTable(error)) fail("Couldn't save that you've read the chat", error);
 }

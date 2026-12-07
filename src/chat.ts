@@ -30,6 +30,10 @@ export interface ChatState {
   isUnread: (m: ChatMessage) => boolean;
   /** These were on screen: they count as read. */
   markSeen: (ids: string[]) => void;
+  /** The chat is open: every chat message so far counts as read (comments on cards don't). */
+  markChatRead: () => void;
+  /** Everything — chat and comments — counts as read. */
+  markAllRead: () => void;
   /** There are older chat messages to load (scrolling up); `chatFrom`: the chat shows messages from here on. */
   hasOlder: boolean;
   chatFrom: string | null;
@@ -66,24 +70,37 @@ function upsertList(list: ChatMessage[], upsert: ChatMessage[], remove: string[]
 }
 
 interface Read {
+  /** Everything up to here is read. */
   lastRead: string | null;
+  /** Chat messages (not comments on cards) up to here are read. */
+  chatRead: string | null;
+  /** Newer messages already seen. */
   seen: string[];
 }
+const NO_READ: Read = { lastRead: null, chatRead: null, seen: [] };
 const readDemo = (id: string): Read => {
   const raw = localStorage.getItem(DEMO_READ + id);
-  if (!raw) return { lastRead: null, seen: [] };
+  if (!raw) return NO_READ;
   try {
     const r = JSON.parse(raw);
-    return { lastRead: r.lastRead ?? null, seen: r.seen ?? [] };
+    return { lastRead: r.lastRead ?? null, chatRead: r.chatRead ?? null, seen: r.seen ?? [] };
   } catch {
-    return { lastRead: raw, seen: [] }; // older format: just the time
+    return { ...NO_READ, lastRead: raw }; // older format: just the time
   }
 };
+/** When the newest chat message (not a comment) was written. */
+const lastChat = (list: ChatMessage[]) => {
+  for (let i = list.length - 1; i >= 0; i--) if (!list[i].personId) return list[i].createdAt;
+  return null;
+};
+const after = (t: string, mark: string | null) => !mark || t > mark;
+/** Unread for this reader (ignoring who wrote it). */
+const unreadBy = (r: Read, m: ChatMessage) => after(m.createdAt, r.lastRead) && (!!m.personId || after(m.createdAt, r.chatRead)) && !r.seen.includes(m.id);
 
 export function useChatState({ cloud, me, peers = [], send: sendOp }: { cloud: CloudTree | null; me: Me | null; peers?: Peer[]; send: (op: Op) => void }) {
   const myId = (cloud ? me?.userId : me?.id) ?? '';
   const [messages, setMessages] = useState<ChatMessage[]>(() => (cloud ? [] : JSON.parse(localStorage.getItem(DEMO_KEY) ?? '[]')));
-  const [read, setRead] = useState<Read>(() => (cloud ? { lastRead: null, seen: [] } : readDemo(myId)));
+  const [read, setRead] = useState<Read>(() => (cloud ? NO_READ : readDemo(myId)));
   const [hasOlder, setHasOlder] = useState(false);
   const [authors, setAuthors] = useState<Record<string, ChatAuthor>>({});
   const asked = useRef(new Set<string>());
@@ -99,7 +116,7 @@ export function useChatState({ cloud, me, peers = [], send: sendOp }: { cloud: C
       const r = await loadChat(cloud.id, me.userId);
       setMessages(r.messages);
       setHasOlder(r.hasOlder);
-      setRead({ lastRead: r.lastRead, seen: r.seen });
+      setRead({ lastRead: r.lastRead, chatRead: r.chatRead, seen: r.seen });
       askMembers((n) => n + 1); // names / colours may have changed while we were away
     } catch (e) {
       console.error(e);
@@ -171,35 +188,75 @@ export function useChatState({ cloud, me, peers = [], send: sendOp }: { cloud: C
     [cloud, share],
   );
 
-  // ---- what's been read: up to `lastRead`, plus newer messages already seen
-  const isUnread = useCallback(
-    (m: ChatMessage) => m.authorId !== myId && (!read.lastRead || m.createdAt > read.lastRead) && !read.seen.includes(m.id),
-    [read, myId],
-  );
+  // ---- what's been read: up to `lastRead`, chat messages up to `chatRead`, plus newer messages already seen
+  const isUnread = useCallback((m: ChatMessage) => m.authorId !== myId && unreadBy(read, m), [read, myId]);
   const saveRead = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const unsaved = useRef<Read | null>(null);
+  const flushRead = useCallback(() => {
+    if (saveRead.current) clearTimeout(saveRead.current);
+    saveRead.current = null;
+    const r = unsaved.current;
+    unsaved.current = null;
+    if (!r) return;
+    if (cloud && me?.userId) setChatRead(cloud.id, me.userId, r).catch((e) => console.error(e));
+    else localStorage.setItem(DEMO_READ + myId, JSON.stringify(r));
+  }, [cloud, me?.userId, myId]);
+  // leaving the page (or switching away): save what's been read now, not in a moment
+  useEffect(() => {
+    const away = () => document.visibilityState === 'hidden' && flushRead();
+    document.addEventListener('visibilitychange', away);
+    window.addEventListener('pagehide', flushRead);
+    return () => {
+      document.removeEventListener('visibilitychange', away);
+      window.removeEventListener('pagehide', flushRead);
+    };
+  }, [flushRead]);
+  /** Tidy up (move "read up to" past every read message, forget those ids) and save: soon, or `now`. */
+  const commit = useCallback(
+    (r: Read, now = false): Read => {
+      let lastRead = r.lastRead;
+      for (const m of messagesRef.current) {
+        if (!after(m.createdAt, lastRead)) continue;
+        if (m.authorId !== myId && unreadBy(r, m)) break;
+        lastRead = m.createdAt;
+      }
+      const seen = new Set(r.seen);
+      const keep = messagesRef.current.filter((m) => seen.has(m.id) && after(m.createdAt, lastRead)).map((m) => m.id);
+      const next: Read = { lastRead, chatRead: r.chatRead, seen: keep.slice(-400) };
+      unsaved.current = next;
+      if (saveRead.current) clearTimeout(saveRead.current);
+      if (now) queueMicrotask(flushRead);
+      else saveRead.current = setTimeout(flushRead, 600);
+      return next;
+    },
+    [myId, flushRead],
+  );
   const markSeen = useCallback(
     (ids: string[]) =>
       setRead((r) => {
         const add = ids.filter((id) => !r.seen.includes(id));
-        if (!add.length) return r;
-        // move "read up to" past every message that's now been seen, and forget those ids
-        const seen = new Set([...r.seen, ...add]);
-        let lastRead = r.lastRead;
-        for (const m of messagesRef.current) {
-          if (lastRead && m.createdAt <= lastRead) continue;
-          if (m.authorId !== myId && !seen.has(m.id)) break;
-          lastRead = m.createdAt;
-        }
-        const keep = messagesRef.current.filter((m) => seen.has(m.id) && (!lastRead || m.createdAt > lastRead)).map((m) => m.id);
-        const next = { lastRead, seen: keep.slice(-400) };
-        if (saveRead.current) clearTimeout(saveRead.current);
-        saveRead.current = setTimeout(() => {
-          if (cloud && me?.userId) setChatRead(cloud.id, me.userId, next.lastRead, next.seen).catch((e) => console.error(e));
-          else localStorage.setItem(DEMO_READ + myId, JSON.stringify(next));
-        }, 600);
-        return next;
+        return add.length ? commit({ ...r, seen: [...r.seen, ...add] }) : r;
       }),
-    [cloud, me?.userId, myId],
+    [commit],
+  );
+  const markChatRead = useCallback(
+    () =>
+      setRead((r) => {
+        const last = lastChat(messagesRef.current);
+        return last && after(last, r.chatRead) ? commit({ ...r, chatRead: last }, true) : r;
+      }),
+    [commit],
+  );
+  const markAllRead = useCallback(
+    () =>
+      setRead((r) => {
+        const all = messagesRef.current;
+        if (!all.length) return r;
+        const last = all[all.length - 1].createdAt;
+        const chat = lastChat(all) ?? r.chatRead;
+        return commit({ lastRead: after(last, r.lastRead) ? last : r.lastRead, chatRead: chat && after(chat, r.chatRead) ? chat : r.chatRead, seen: [] }, true);
+      }),
+    [commit],
   );
   const messagesRef = useRef(messages);
   messagesRef.current = messages;
@@ -247,6 +304,8 @@ export function useChatState({ cloud, me, peers = [], send: sendOp }: { cloud: C
     unreadMentions,
     isUnread,
     markSeen,
+    markChatRead,
+    markAllRead,
     hasOlder,
     chatFrom,
     loadOlder,

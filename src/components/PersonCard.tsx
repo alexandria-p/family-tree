@@ -52,6 +52,11 @@ function PersonCardImpl({ id, selected }: NodeProps<PersonNode>) {
       <div className="card-photo">
         {photo ? <img src={photo} alt="" draggable={false} /> : <span>{genderMark[p.gender] || '?'}</span>}
       </div>
+      {newComments > 0 && (
+        <span className="card-new-comments" title={`${newComments} new comment${newComments > 1 ? 's' : ''}`}>
+          {newComments > 99 ? '99+' : newComments} new
+        </span>
+      )}
       <div className="card-body">
         <div className="card-name">
           {displayName(p)}

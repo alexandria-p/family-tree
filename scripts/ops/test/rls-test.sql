@@ -129,6 +129,8 @@ select pg_temp.expect((select created_at from public.chat_messages where id = 'c
 select pg_temp.expect((select count(*) from public.chat_reads) = 1, 'sees own read marker');
 update public.chat_reads set seen = '["c1"]';
 select pg_temp.expect((select seen from public.chat_reads) = '["c1"]', 'keeps which newer messages were seen');
+update public.chat_reads set chat_read_at = now();
+select pg_temp.expect((select chat_read_at from public.chat_reads) is not null, 'keeps how far the chat was read');
 select pg_temp.expect(pg_temp.fails($$update public.chat_reads set seen = (select jsonb_agg(i) from generate_series(1, 501) i)$$), 'the seen list is kept short');
 insert into public.chat_messages (tree_id, id, data) values ('11111111-1111-1111-1111-111111111111', 'k1', '{"text":"On a card","personId":"p1"}');
 select pg_temp.expect((select person_id from public.chat_messages where id = 'k1') = 'p1' and (select person_id from public.chat_messages where id = 'c1') is null, 'comments are told apart from chat messages (person_id)');

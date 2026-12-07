@@ -18,13 +18,26 @@ function dayLabel(iso: string): string {
   const diff = Math.round((startOfDay(new Date()) - startOfDay(d)) / DAY);
   if (diff === 0) return 'Today';
   if (diff === 1) return 'Yesterday';
-  return d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', ...(d.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) });
+  return d.toLocaleDateString(undefined, {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    ...(d.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}),
+  });
 }
-const timeLabel = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+const timeLabel = (iso: string) =>
+  new Date(iso).toLocaleTimeString(undefined, {
+    hour: 'numeric',
+    minute: '2-digit',
+  });
 /** "3 Dec, 1:37 pm" (with the year if it isn't this year): next to the name in a card's comments, which have no day headings. */
 const dateTimeLabel = (iso: string) => {
   const d = new Date(iso);
-  const date = d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', ...(d.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) });
+  const date = d.toLocaleDateString(undefined, {
+    day: 'numeric',
+    month: 'short',
+    ...(d.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}),
+  });
   return `${date}, ${timeLabel(iso)}`;
 };
 
@@ -78,6 +91,15 @@ const COMMENTS_SHOWN = 5;
 /** …and how many more each click on it shows. */
 const COMMENTS_MORE = 20;
 
+/** Which messages the chat shows (kept while the app is open). */
+type ChatFilter = 'all' | 'chat' | 'comments';
+const FILTERS: { id: ChatFilter; label: string; title: string }[] = [
+  { id: 'all', label: 'All', title: 'Chat messages and comments on cards' },
+  { id: 'chat', label: 'Chat', title: 'Only chat messages' },
+  { id: 'comments', label: 'Comments', title: 'Only comments on cards (all of them)' },
+];
+let lastFilter: ChatFilter = 'all';
+
 // what's been typed but not sent (kept when the chat or the card is closed): '' = the chat, else a card id
 const drafts = new Map<string, MentionDraft>();
 
@@ -86,36 +108,64 @@ export function ChatPanel({ onClose }: { onClose: () => void }) {
   const chat = useChat();
   // which messages were new when the chat was opened (where "New" goes)
   const [newIds] = useState(() => new Set(chat.messages.filter(chat.isUnread).map((m) => m.id)));
-  const shown = chat.chatFrom ? chat.messages.filter((m) => m.createdAt >= chat.chatFrom!) : chat.messages;
+  const [filter, setFilterState] = useState<ChatFilter>(lastFilter);
+  // comments are all loaded, so "Comments" shows every one; otherwise from the oldest chat message loaded
+  const shown =
+    filter === 'comments'
+      ? chat.messages.filter((m) => m.personId)
+      : chat.messages.filter((m) => (filter === 'all' || !m.personId) && (!chat.chatFrom || m.createdAt >= chat.chatFrom));
+  const canLoadOlder = chat.hasOlder && filter !== 'comments';
   const scroller = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
   const placed = useRef(false);
+  const setFilter = (f: ChatFilter) => {
+    if (f === filter) return;
+    lastFilter = f;
+    placed.current = false; // start at the latest again
+    keepFromBottom.current = null;
+    setFilterState(f);
+  };
+  const unreadIn = (f: ChatFilter) => chat.messages.filter((m) => (f === 'all' || (f === 'comments') === !!m.personId) && chat.isUnread(m)).length;
   // before older messages are put in above: how far from the bottom we were, to stay put
   const keepFromBottom = useRef<number | null>(null);
   useLayoutEffect(() => {
     const el = scroller.current;
     if (!el) return;
     if (!placed.current) {
-      // opening: at the first new message, else at the end
+      // opening: at the latest message (the "New" line shows where you'd got to)
       placed.current = true;
-      const first = shown.find((m) => newIds.has(m.id));
-      const at = first && el.querySelector<HTMLElement>(`[data-msg="${CSS.escape(first.id)}"]`);
-      if (at) {
-        el.scrollTop = at.offsetTop - el.offsetTop - 40;
-        atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
-      } else el.scrollTop = el.scrollHeight;
+      el.scrollTop = el.scrollHeight;
     } else if (keepFromBottom.current !== null) {
       el.scrollTop = el.scrollHeight - keepFromBottom.current;
       keepFromBottom.current = null;
     } else if (atBottom.current) el.scrollTop = el.scrollHeight;
-  }, [shown.length, chat.messages]); // eslint-disable-line react-hooks/exhaustive-deps
+    checkNewLine();
+  }, [shown.length, chat.messages, filter]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // the chat is open: its messages count as read (comments on cards only once they've been on screen)
+  useEffect(() => chat.markChatRead(), [chat.messages, chat.markChatRead]);
+
+  // the "New" line is up out of sight: offer to jump back to it
+  const [newAbove, setNewAbove] = useState(false);
+  const newLine = () => scroller.current?.querySelector<HTMLElement>('.chat-new') ?? null;
+  const checkNewLine = () => {
+    const el = scroller.current;
+    const line = newLine();
+    setNewAbove(!!el && !!line && line.getBoundingClientRect().top < el.getBoundingClientRect().top);
+  };
+  const jumpToNew = () => {
+    const el = scroller.current;
+    const line = newLine();
+    if (!el || !line) return;
+    el.scrollTop += line.getBoundingClientRect().top - el.getBoundingClientRect().top - 8;
+  };
 
   // scrolled to the top: load the 100 before
   const older = useRef<HTMLDivElement>(null);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const loadOlder = async () => {
     const el = scroller.current;
-    if (!el || loadingOlder || !chat.hasOlder) return;
+    if (!el || loadingOlder || !canLoadOlder) return;
     setLoadingOlder(true);
     keepFromBottom.current = el.scrollHeight - el.scrollTop;
     await chat.loadOlder();
@@ -124,7 +174,10 @@ export function ChatPanel({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     const el = older.current;
     if (!el || !placed.current) return;
-    const io = new IntersectionObserver((e) => e[0].isIntersecting && void loadOlder(), { root: scroller.current, rootMargin: '200px 0px 0px 0px' });
+    const io = new IntersectionObserver((e) => e[0].isIntersecting && void loadOlder(), {
+      root: scroller.current,
+      rootMargin: '200px 0px 0px 0px',
+    });
     io.observe(el);
     return () => io.disconnect();
   }); // eslint-disable-line react-hooks/exhaustive-deps
@@ -141,36 +194,72 @@ export function ChatPanel({ onClose }: { onClose: () => void }) {
         <h2>
           <ChatIcon /> Chat
         </h2>
+        {chat.unread > 0 && (
+          <button className="link mark-all-read" onClick={chat.markAllRead} title="Chat messages and comments on every card">
+            Mark all as read
+          </button>
+        )}
         <button className="icon close-btn" onClick={onClose} aria-label="Close chat">
           <span className="close-x">✕</span>
           <span className="close-back">← Back to tree</span>
         </button>
       </header>
-      <div
-        className="chat-scroll"
-        ref={scroller}
-        onScroll={(e) => {
-          const el = e.currentTarget;
-          atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
-        }}
-      >
-        {chat.hasOlder && (
-          <div className="chat-older" ref={older}>
-            <button className="link" onClick={() => void loadOlder()} disabled={loadingOlder}>
-              {loadingOlder ? 'Loading earlier messages…' : 'Show earlier messages'}
+      <div className="chat-filter" role="group" aria-label="Show">
+        {FILTERS.map((f) => {
+          const n = f.id === 'all' ? 0 : unreadIn(f.id);
+          return (
+            <button key={f.id} className={f.id === filter ? 'on' : ''} aria-pressed={f.id === filter} title={f.title} onClick={() => setFilter(f.id)}>
+              {f.label}
+              {n > 0 && <span className="chat-filter-new">{n > 99 ? '99+' : n}</span>}
             </button>
-          </div>
-        )}
-        {shown.length ? (
-          <MessageList messages={shown} newIds={newIds} inChat />
-        ) : (
-          <p className="muted chat-empty">
-            No messages yet. Messages stay here, so people can catch up next time they're on, and comments on cards show here
-            too. Type @ to mention someone or a card.
-          </p>
+          );
+        })}
+      </div>
+      <div className="chat-main">
+        <div
+          className="chat-scroll"
+          ref={scroller}
+          onScroll={(e) => {
+            const el = e.currentTarget;
+            atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+            checkNewLine();
+          }}
+        >
+          {canLoadOlder && (
+            <div className="chat-older" ref={older}>
+              <button className="link" onClick={() => void loadOlder()} disabled={loadingOlder}>
+                {loadingOlder ? 'Loading earlier messages…' : 'Show earlier messages'}
+              </button>
+            </div>
+          )}
+          {shown.length ? (
+            <MessageList messages={shown} newIds={newIds} inChat />
+          ) : (
+            <p className="muted chat-empty">
+              {filter === 'comments'
+                ? 'No comments on cards yet. To comment on someone, open their card and use Comments near the bottom.'
+                : filter === 'chat'
+                  ? 'No chat messages yet. Type @ to mention someone or a card.'
+                  : <>No messages yet. Messages stay here, so people can catch up next time they're on, and comments on cards show here too. Type @ to mention someone or a card.</>}
+            </p>
+          )}
+        </div>
+        {newAbove && (
+          <button className="chat-jump-new" onClick={jumpToNew}>
+            ↑ Jump to new messages
+          </button>
         )}
       </div>
-      <Composer placeholder="Write a message…" />
+      {filter === 'comments' ? (
+        <p className="chat-comments-hint muted">
+          To add a comment, open the card (click its name on a comment) and use Comments near the bottom.{' '}
+          <button className="link" onClick={() => setFilter('all')}>
+            Write in the chat
+          </button>
+        </p>
+      ) : (
+        <Composer placeholder="Write a message…" />
+      )}
     </aside>
   );
 }
@@ -251,7 +340,7 @@ function MessageList({ messages, newIds, inChat }: { messages: ChatMessage[]; ne
         return (
           <li key={m.id} className="chat-row">
             {inChat && (i === 0 || dayLabel(messages[i - 1].createdAt) !== day) && <div className="chat-day">{day}</div>}
-            {i === firstNew && i > 0 && <div className="chat-new">New</div>}
+            {i === firstNew && <div className="chat-new">New</div>}
             <MessageItem m={m} inChat={inChat} />
           </li>
         );
@@ -329,7 +418,7 @@ function MessageItem({ m, inChat }: { m: ChatMessage; inChat?: boolean }) {
         </div>
         {inChat && m.personId && (
           <button className="chat-about" disabled={!person} onClick={() => person && openCardComments(openPerson, person.id)} title={person ? 'Open this card at its comments' : undefined}>
-            {person ? `About ${displayName(person)}` : 'About a card that was deleted'}
+            Comment on <span className="chat-about-name">{person ? displayName(person) : 'a card that was deleted'}</span>
           </button>
         )}
         {draft !== null ? (
