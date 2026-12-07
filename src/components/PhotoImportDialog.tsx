@@ -27,6 +27,8 @@ const WARNED_KEY = 'ft-handwriting-download-ok';
 /** Phones and tablets (and computers that say they have little memory). */
 const lowMemoryDevice = () =>
   matchMedia('(pointer: coarse)').matches || ((navigator as { deviceMemory?: number }).deviceMemory ?? 8) < 4;
+/** Relatives a row can be made into from its dropdown (each becomes a section of that title, which becomes their card). */
+const PEOPLE = ['Wife', 'Husband', 'Spouse', 'Partner', 'Mother', 'Father', 'Parents', 'Son', 'Daughter', 'Child', 'Children', 'Brother', 'Sister'];
 const needsDownloadNotice = () => !readerDownloadedHere() && localStorage.getItem(WARNED_KEY) !== '1';
 
 type Step = 'download' | 'pick' | 'match' | 'check';
@@ -310,6 +312,8 @@ export function PhotoImportDialog({ onCreate, onClose }: { onCreate: (r: ParsedR
                 {rows.map((r) => {
                   const a = assign[r.id] ?? { target: 'ignore' as Target, value: r.text };
                   const isSection = a.target.startsWith('section:');
+                  // a relative chosen from the list ("Wife") rather than a typed section title
+                  const person = isSection ? PEOPLE.find((w) => w.toLowerCase() === a.target.slice(8).trim().toLowerCase()) : undefined;
                   const isDate = a.target === 'birth' || a.target === 'death';
                   const date = isDate && a.value ? findDate(a.value) : null;
                   return (
@@ -323,10 +327,10 @@ export function PhotoImportDialog({ onCreate, onClose }: { onCreate: (r: ParsedR
                       <div className="map-row-top">
                         <span className="swatch-dot" />
                         <select
-                          value={isSection ? 'section:' : a.target}
+                          value={person ? `section:${person}` : isSection ? 'section:' : a.target}
                           onChange={(e) => {
                             const v = e.target.value;
-                            if (v === 'section:') setTarget(r.id, `section:${sectionTitles[0] ?? 'Notes'}`);
+                            if (v === 'section:') setTarget(r.id, `section:${sectionTitles.find((t) => !relationOf(t)) ?? 'Notes'}`);
                             else setTarget(r.id, v as Target);
                           }}
                           aria-label="Put this row in"
@@ -336,10 +340,19 @@ export function PhotoImportDialog({ onCreate, onClose }: { onCreate: (r: ParsedR
                               {TARGET_LABELS[t]}
                             </option>
                           ))}
-                          <option value="section:">A section (choose or type a title)…</option>
+                          <optgroup label="Another person (gets their own card, connected)">
+                            {PEOPLE.map((w) => (
+                              <option key={w} value={`section:${w}`}>
+                                {w}
+                              </option>
+                            ))}
+                          </optgroup>
+                          <optgroup label="Other">
+                            <option value="section:">A section (choose or type a title)…</option>
+                          </optgroup>
                         </select>
                       </div>
-                      {isSection && (
+                      {isSection && !person && (
                         <LimitedInput max={LIMIT.title}
                           list="photo-section-titles"
                           className="section-title-input"

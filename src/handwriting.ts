@@ -84,7 +84,7 @@ export function loadHandwritingReader(onProgress?: (p: number) => void): Promise
   return loading;
 }
 
-/** Tidy what TrOCR wrote: stray marks at the ends, spaced-out brackets and colons, "Knee Lewis" → "(née Lewis)". */
+/** Tidy what TrOCR wrote: stray marks at the ends, spaced-out brackets and colons, "Knee Hale" → "(née Hale)". */
 export function tidyReading(t: string): string {
   return t
     .replace(/\s+/g, ' ')
@@ -209,7 +209,7 @@ export function cleanRow(rgba: Uint8ClampedArray, W: number, H: number): { rgb: 
   if (core.length) ids = ids.filter((i) => solid(i) || gap(i) < bandH * 1.2);
   if (!ids.length) return null;
   // groups of pieces separated by wide gaps: drop a group with little ink next to the main one (specks from a
-  // shadow, a mark on the card), keeping real words even when far apart ("Wife:      Emma Pagram")
+  // shadow, a mark on the card), keeping real words even when far apart ("Wife:      Edith Whitmore")
   const sorted = [...ids].sort((a, b) => boxes[a].x0 - boxes[b].x0);
   const groups: number[][] = [];
   let right = -Infinity;

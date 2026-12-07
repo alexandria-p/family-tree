@@ -142,7 +142,7 @@ export interface ParsedRecord {
   death: FuzzyDate;
   jobs: string[];
   sections: { title: string; text: string }[];
-  /** People named on the card ("Wife: Emma Pagram (née Lewis)"), each becoming their own card, connected. */
+  /** People named on the card ("Wife: Edith Whitmore (née Hale)"), each becoming their own card, connected. */
   relatives: Relative[];
 }
 
@@ -154,7 +154,7 @@ export interface Relative {
   role: RelRole;
   firstName: string;
   middleName: string;
-  /** nickname: Emma "Em" Pagram, or a "Known as: Em" line under theirs */
+  /** nickname: Edith "Edie" Whitmore, or a "Known as: Edie" line under theirs */
   knownAs: string;
   surname: string;
   maidenName: string;
@@ -173,7 +173,7 @@ const RELATION_WORDS: [RegExp, RelRole, Gender][] = [
   [/^(wife|wives)$/i, 'spouse', 'female'],
   [/^husbands?$/i, 'spouse', 'male'],
   [/^(spouse|married|married to)$/i, 'spouse', 'unknown'],
-  [/^partners?$/i, 'partner', 'unknown'],
+  [/^(partners?|fianc[ée]e?s?)$/i, 'partner', 'unknown'],
   [/^(mother|mum|mom)$/i, 'parent', 'female'],
   [/^(father|dad)$/i, 'parent', 'male'],
   [/^parents?$/i, 'parent', 'unknown'],
@@ -185,12 +185,14 @@ const RELATION_WORDS: [RegExp, RelRole, Gender][] = [
   [/^(siblings?)$/i, 'sibling', 'unknown'],
 ];
 export const relationOf = (title: string): { role: RelRole; gender: Gender } | null => {
-  for (const [re, role, gender] of RELATION_WORDS) if (re.test(title.trim())) return { role, gender };
+  // "Stepson", "Half-sister", "Twin brother" are still a son, a sister, a brother
+  const t = title.trim().replace(/^(step|half|twin)[\s-]*/i, '');
+  for (const [re, role, gender] of RELATION_WORDS) if (re.test(t)) return { role, gender };
   return null;
 };
 
 /**
- * "Emma Pagram (née Lewis)\nb. 1950" → one relative; "Tom, Ann and Sue" (children, siblings) → three.
+ * "Edith Whitmore (née Hale)\nb. 1950" → one relative; "Tom, Ann and Sue" (children, siblings) → three.
  * Dates go to birth/death, "née X" to the maiden name, anything else to notes.
  */
 export function parseRelatives(label: string, role: RelRole, gender: Gender, text: string): Relative[] {
@@ -199,9 +201,9 @@ export function parseRelatives(label: string, role: RelRole, gender: Gender, tex
   // one label per person: "Children: Tom and Ann" → Child, Child
   const single = label.replace(/^children$/i, 'Child').replace(/^(sons|daughters|brothers|sisters|parents|partners|husbands|siblings)$/i, (w) => w.slice(0, -1)).replace(/^wives$/i, 'Wife');
   const make = (nameText: string): Relative => {
-    const maiden = nameText.match(/\(?\s*n[ée]e\s+([^)]*)\)?/i);
+    const maiden = nameText.match(/\(?\s*n[eéèêë]{2}\s+([^)]*)\)?/i);
     const quoted = nameText.match(QUOTED_NICK);
-    const w = cleanName(nameText.replace(/\(?\s*n[ée]e\s+[^)]*\)?/i, '').replace(QUOTED_NICK, ' ').replace(/\(.*?\)/g, ' '));
+    const w = cleanName(nameText.replace(/\(?\s*n[eéèêë]{2}\s+[^)]*\)?/i, '').replace(QUOTED_NICK, ' ').replace(/\(.*?\)/g, ' '));
     return {
       label: single, role, gender,
       firstName: w.length > 1 ? w[0] : w[0] ?? '',
@@ -218,7 +220,7 @@ export function parseRelatives(label: string, role: RelRole, gender: Gender, tex
   const people = names.map(make);
   const one = people.length === 1 ? people[0] : null;
   for (const l of rest) {
-    const nee = l.match(/^\(?\s*n[ée]e\s+([^)]*)\)?$/i);
+    const nee = l.match(/^\(?\s*n[eéèêë]{2}\s+([^)]*)\)?$/i);
     const nick = l.match(KNOWN_AS_LINE) ?? l.match(QUOTED_ONLY);
     if (one && nick) {
       one.knownAs = cleanName(nick[1]).join(' ');
@@ -291,7 +293,7 @@ export function findDate(input: string): FuzzyDate | null {
 
 /** a nickname in quotes inside a name: Robert "Bob" Smith / Robert 'Bob' Smith */
 const QUOTED_NICK = /["“”‘’]([^"“”‘’]{2,})["“”‘’]|(?:^|\s)'([^']{2,})'(?=\s|$)/;
-/** "Known as: Em", "Nickname - Em", "aka Em" */
+/** "Known as: Edie", "Nickname - Em", "aka Em" */
 /** a line that is only a nickname in quotes: "Em" */
 const QUOTED_ONLY = /^[^A-Za-z"“”‘’']{0,3}["“”‘’']\s*([A-Za-z][A-Za-z .'-]{0,30}?)\s*["“”‘’']\W*$/;
 const KNOWN_AS_LINE = /^(?:known\s+as|nick\s*names?|preferred\s+names?|called|a\.?k\.?a\.?)[\s:;.,\-–]+(.+)$/i;
@@ -304,6 +306,87 @@ const cleanName = (s: string) =>
     .filter((w) => w.length > 1 || /^[A-Z]$/.test(w))
     .map(cap);
 
+
+// ---------------------------------------------------------------------------
+// Relationship words on a row ("Wife: Edith Whitmore", "SON - Tom", "Daughter of John Smith")
+
+/** Words for a relative, each with the section title it becomes (plurals stay plural so several names split). */
+const RELATIVE_WORDS: [string[], string][] = [
+  [['wife'], 'Wife'], [['wives'], 'Wives'],
+  [['husband'], 'Husband'], [['husbands'], 'Husbands'],
+  [['spouse', 'married'], 'Spouse'],
+  [['partner', 'fiance', 'fiancee', 'fiancé', 'fiancée'], 'Partner'], [['partners'], 'Partners'],
+  [['mother', 'mum', 'mom', 'mam', 'mama', 'mamma', 'mummy', 'mommy'], 'Mother'],
+  [['father', 'dad', 'papa', 'daddy'], 'Father'],
+  [['parent', 'parents'], 'Parents'],
+  [['son'], 'Son'], [['sons'], 'Sons'],
+  [['daughter'], 'Daughter'], [['daughters'], 'Daughters'],
+  [['child', 'kid'], 'Child'], [['children', 'kids', 'issue'], 'Children'],
+  [['sister'], 'Sister'], [['sisters'], 'Sisters'],
+  [['brother'], 'Brother'], [['brothers'], 'Brothers'],
+  [['sibling'], 'Sibling'], [['siblings'], 'Siblings'],
+];
+/** "X of / to <name>": the named person's relationship to this one is the other way round. */
+const OF_PHRASES: Record<string, string> = {
+  son: 'Parents', daughter: 'Parents', child: 'Parents', stepson: 'Parents', stepdaughter: 'Parents',
+  father: 'Children', mother: 'Children', parent: 'Children',
+  wife: 'Husband', widow: 'Husband', husband: 'Wife', widower: 'Wife', married: 'Spouse', spouse: 'Spouse',
+  brother: 'Siblings', sister: 'Siblings', sibling: 'Siblings',
+};
+/** Real words close to a relationship word ("Laughter" ≈ "Daughter", "Marked" ≈ "Married"): never read as one. */
+const NOT_RELATIVES = new Set(['wise', 'wire', 'wide', 'wine', 'wipe', 'wild', 'will', 'wish', 'with', 'wifi', 'hush', 'husbandry', 'marked', 'marries', 'marred', 'mailed', 'parted', 'patent', 'parental', 'partier', 'motor', 'smother', 'farther', 'feather', 'fathom', 'sitter', 'sifter', 'sisterly', 'brothel', 'brothy', 'broth', 'daughtery', 'chilled', 'chiller', 'siblingly', 'spruce', 'spouses', 'issued']);
+
+function editDistance(a: string, b: string): number {
+  if (Math.abs(a.length - b.length) > 2) return 3;
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[b.length];
+}
+
+/**
+ * The section title for a relationship word, allowing for a misread letter or two when `loose`
+ * ("Wite", "Husbnd", "Daugther"); only exact matches otherwise. Step-, half- and twin- are kept in the title.
+ */
+function relativeTitle(word: string, loose: boolean): string | null {
+  const w = word.toLowerCase().replace(/[’']/g, '');
+  const pre = w.match(/^(step|half|twin)-?/)?.[1] ?? '';
+  const core = w.slice(w.match(/^(step|half|twin)-?/)?.[0].length ?? 0);
+  const titled = (t: string) => (pre === 'step' ? 'Step' + t.toLowerCase() : pre === 'half' ? 'Half-' + t.toLowerCase() : pre === 'twin' ? 'Twin ' + t.toLowerCase() : t);
+  for (const [words, title] of RELATIVE_WORDS) if (words.includes(core)) return titled(title);
+  // a misread word: same first letter (readers rarely get that wrong), one letter off, two for long words
+  if (!loose || core.length < 4 || NOT_RELATIVES.has(core)) return null;
+  for (const [words, title] of RELATIVE_WORDS)
+    for (const x of words)
+      if (x.length >= 4 && x[0] === core[0] && editDistance(core, x) <= (x.length >= 8 ? 2 : 1)) return titled(title);
+  return null;
+}
+
+/**
+ * A row that starts with a relationship word: "Wife: Edith Whitmore", "SON - Tom", "Husband John Price" (no colon:
+ * only the exact word), "Wite: Edith" (misread: only with a colon or dash after it), "Daughter of John Smith".
+ * `value` is what follows; it may be empty ("Children:" with the names on the rows below).
+ */
+export function relativeLabel(text: string): { title: string; value: string } | null {
+  const m = text.trim().match(/^(\p{L}[\p{L}’'-]{1,15})(?:\s+(of|to)(?![\p{L}]))?\s*([:;.,=~|\-–—]*)\s*(.*)$/u);
+  if (!m) return null;
+  const [, word, joiner, sep, rest] = m;
+  if (/\d/.test(rest.slice(0, 1))) return null; // "Son 1950"…: not a name after it
+  if (joiner) {
+    const t = OF_PHRASES[word.toLowerCase()] ?? (joiner.toLowerCase() === 'to' && /^married$/i.test(word) ? 'Spouse' : undefined);
+    return t && /[A-Za-z]/.test(rest) ? { title: t, value: rest.trim() } : null;
+  }
+  const hasSep = sep.length > 0;
+  // without a colon or dash, only an exact word followed by a name ("Wife Edith Whitmore"); never a lone word
+  const title = relativeTitle(word, hasSep);
+  if (!title) return null;
+  if (!hasSep && !/^[A-Za-z(]/.test(rest)) return null;
+  if (!rest && !hasSep) return null;
+  return { title, value: rest.trim() };
+}
 
 // ---------------------------------------------------------------------------
 // Row → field matching
@@ -349,7 +432,7 @@ const LABELS: [RegExp, Target][] = [
   [/^middle\s*names?/i, 'middleName'],
   [/^(?:known\s+as|nick\s*names?|preferred\s+names?|called|a\.?k\.?a\.?)/i, 'knownAs'],
   [/^(?:surname|last\s*name|family\s*name)/i, 'surname'],
-  [/^(?:n[ée]e|maiden(?:\s*name)?)/i, 'maidenName'],
+  [/^(?:n[eéèêë]{2}(?![A-Za-zÀ-ÿ])|maiden(?:\s*name)?)/i, 'maidenName'],
   [/^(?:gender|sex)/i, 'gender'],
   [/^(?:born|birth|date of birth|dob|b\.)/i, 'birth'],
   [/^(?:died|death|date of death|dod|deceased|d\.)/i, 'death'],
@@ -375,8 +458,8 @@ const GENDER_RE = /^(f|m|female|male|woman|man|girl|boy)\.?$/i;
 const isGender = (t: string) => GENDER_RE.test(t.replace(/[^A-Za-z.]/g, ''));
 /** A single word that reads like an occupation: Geologist, Farmer, Tailor, Blacksmith, Seamstress… */
 const JOB_WORD = /^[A-Za-z]{4,}(ist|er|or|man|woman|maker|wright|smith|ian|ant|ent|ess|eer|ary|ic)$/i;
-/** "(née Lewis)" or any bracketed note on its own line (stray marks in front are ignored) */
-const FOLLOW_ON = /^[^A-Za-z(]{0,3}(\(.*\)?|n[ée]e\b.*)$/i;
+/** "(née Hale)" or any bracketed note on its own line (stray marks in front are ignored) */
+const FOLLOW_ON = /^[^A-Za-z(]{0,3}(\(.*\)?|n[eéèêë]{2}(?![A-Za-zÀ-ÿ]).*)$/i;
 
 /**
  * First pass at matching rows to fields.
@@ -392,8 +475,28 @@ export function autoAssign(rows: OcrRow[]): Record<string, Assignment> {
   };
   // labelled rows first
   let prevLabel: Assignment | null = null;
+  /** a relationship label with nothing after it ("Children:"): the next unlabelled row holds the names */
+  let waiting: Target | null = null;
   for (const r of rows) {
-    const a = fromLabel(r.text);
+    // a relationship word, in this reading or the other one ("Wife:" dropped by one reader but not the other)
+    const rel = relativeLabel(r.text) ?? (r.firstReading ? relativeLabel(r.firstReading) : null);
+    if (rel) {
+      const own = relativeLabel(r.text);
+      const value = own ? own.value : r.text.trim(); // the label came from the other reading: this one is just the name
+      out[r.id] = { target: `section:${rel.title}`, value };
+      waiting = value ? null : out[r.id].target;
+      prevLabel = out[r.id];
+      continue;
+    }
+    const a0 = fromLabel(r.text);
+    if (waiting && !a0) {
+      out[r.id] = { target: waiting, value: r.text.trim() };
+      waiting = null;
+      prevLabel = out[r.id];
+      continue;
+    }
+    waiting = null;
+    const a = a0;
     // "b. 1928" right under "Husband: John Price" is the husband's, not this person's
     if (a && (a.target === 'birth' || a.target === 'death' || a.target === 'knownAs') && prevLabel && prevLabel.target.startsWith('section:') && relationOf(prevLabel.target.slice(8)))
       out[r.id] = { target: prevLabel.target, value: r.text.trim() };
@@ -402,7 +505,7 @@ export function autoAssign(rows: OcrRow[]): Record<string, Assignment> {
     if (a || !(FOLLOW_ON.test(r.text.trim()) || QUOTED_ONLY.test(r.text.trim()))) prevLabel = out[r.id] ?? a;
   }
   // the name: prefer a line of 2–4 words (a name) over a single word (often a job or a place)
-  const nameLike = (t: string) => !/\d/.test(t) && !isGender(t) && !/\bn[ée]e\b/i.test(t) && cleanName(t).length >= 1;
+  const nameLike = (t: string) => !/\d/.test(t) && !isGender(t) && !/\bn[eéèêë]{2}(?![A-Za-zÀ-ÿ])/i.test(t) && cleanName(t).length >= 1;
   if (!used.has('fullName') && !used.has('firstName') && !used.has('surname')) {
     const nameRow =
       rows.find((r) => !out[r.id] && nameLike(r.text) && cleanName(r.text).length >= 2 && cleanName(r.text).length <= 4) ??
@@ -417,12 +520,12 @@ export function autoAssign(rows: OcrRow[]): Record<string, Assignment> {
       continue;
     }
     const t = r.text.trim();
-    // "(née Lewis)" under "Wife: Emma Pagram" is the wife's maiden name, not this person's: keep it with that line
+    // "(née Hale)" under "Wife: Edith Whitmore" is the wife's maiden name, not this person's: keep it with that line
     if ((FOLLOW_ON.test(t) || QUOTED_ONLY.test(t)) && prev && prev.target.startsWith('section:')) out[r.id] = { target: prev.target, value: t.replace(/^[^A-Za-z("“”‘’']+/, '') };
     else if (QUOTED_ONLY.test(t) && !used.has('knownAs')) take(r.id, { target: 'knownAs', value: t.match(QUOTED_ONLY)![1] });
     else if (isGender(t) && !used.has('gender')) take(r.id, { target: 'gender', value: t.replace(/[^A-Za-z]/g, '') });
-    else if (/\bn[ée]e\b/i.test(t) && !used.has('maidenName'))
-      take(r.id, { target: 'maidenName', value: t.replace(/.*\bn[ée]e\b[\s:]*/i, '').replace(/[()]/g, '').trim() });
+    else if (/\bn[eéèêë]{2}(?![A-Za-zÀ-ÿ])/i.test(t) && !used.has('maidenName'))
+      take(r.id, { target: 'maidenName', value: t.replace(/.*\bn[eéèêë]{2}(?![A-Za-zÀ-ÿ])[\s:]*/i, '').replace(/[()]/g, '').trim() });
     else if (findDate(t) && /\d/.test(t)) {
       const target: Target = /\b(died|d\.|death|buried)/i.test(t) || used.has('birth') ? 'death' : 'birth';
       if (!used.has(target)) take(r.id, { target, value: t });
@@ -451,7 +554,7 @@ export function buildRecord(rows: OcrRow[], assign: Record<string, Assignment>):
     const name = q ? v.replace(quoted, ' ') : v;
     switch (a.target) {
       case 'fullName': {
-        const w = cleanName(name.replace(/\bn[ée]e\b.*$/i, '')).filter((x) => !/^(Mr|Mrs|Miss|Ms|Dr|Rev)$/i.test(x));
+        const w = cleanName(name.replace(/\bn[eéèêë]{2}(?![A-Za-zÀ-ÿ]).*$/i, '')).filter((x) => !/^(Mr|Mrs|Miss|Ms|Dr|Rev)$/i.test(x));
         if (w.length === 1) rec.surname = w[0];
         else if (w.length > 1) {
           rec.firstName = w[0];
