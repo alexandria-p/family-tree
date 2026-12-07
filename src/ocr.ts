@@ -142,7 +142,7 @@ export interface ParsedRecord {
   death: FuzzyDate;
   jobs: string[];
   sections: { title: string; text: string }[];
-  /** People named on the card ("Wife: Emma Pagram (née Lewis)"), each becoming their own card, connected. */
+  /** People named on the card ("Wife: Edith Whitmore (née Hale)"), each becoming their own card, connected. */
   relatives: Relative[];
 }
 
@@ -154,7 +154,7 @@ export interface Relative {
   role: RelRole;
   firstName: string;
   middleName: string;
-  /** nickname: Emma "Em" Pagram, or a "Known as: Em" line under theirs */
+  /** nickname: Edith "Edie" Whitmore, or a "Known as: Edie" line under theirs */
   knownAs: string;
   surname: string;
   maidenName: string;
@@ -192,7 +192,7 @@ export const relationOf = (title: string): { role: RelRole; gender: Gender } | n
 };
 
 /**
- * "Emma Pagram (née Lewis)\nb. 1950" → one relative; "Tom, Ann and Sue" (children, siblings) → three.
+ * "Edith Whitmore (née Hale)\nb. 1950" → one relative; "Tom, Ann and Sue" (children, siblings) → three.
  * Dates go to birth/death, "née X" to the maiden name, anything else to notes.
  */
 export function parseRelatives(label: string, role: RelRole, gender: Gender, text: string): Relative[] {
@@ -293,7 +293,7 @@ export function findDate(input: string): FuzzyDate | null {
 
 /** a nickname in quotes inside a name: Robert "Bob" Smith / Robert 'Bob' Smith */
 const QUOTED_NICK = /["“”‘’]([^"“”‘’]{2,})["“”‘’]|(?:^|\s)'([^']{2,})'(?=\s|$)/;
-/** "Known as: Em", "Nickname - Em", "aka Em" */
+/** "Known as: Edie", "Nickname - Em", "aka Em" */
 /** a line that is only a nickname in quotes: "Em" */
 const QUOTED_ONLY = /^[^A-Za-z"“”‘’']{0,3}["“”‘’']\s*([A-Za-z][A-Za-z .'-]{0,30}?)\s*["“”‘’']\W*$/;
 const KNOWN_AS_LINE = /^(?:known\s+as|nick\s*names?|preferred\s+names?|called|a\.?k\.?a\.?)[\s:;.,\-–]+(.+)$/i;
@@ -308,7 +308,7 @@ const cleanName = (s: string) =>
 
 
 // ---------------------------------------------------------------------------
-// Relationship words on a row ("Wife: Emma Pagram", "SON - Tom", "Daughter of John Smith")
+// Relationship words on a row ("Wife: Edith Whitmore", "SON - Tom", "Daughter of John Smith")
 
 /** Words for a relative, each with the section title it becomes (plurals stay plural so several names split). */
 const RELATIVE_WORDS: [string[], string][] = [
@@ -366,8 +366,8 @@ function relativeTitle(word: string, loose: boolean): string | null {
 }
 
 /**
- * A row that starts with a relationship word: "Wife: Emma Pagram", "SON - Tom", "Husband John Price" (no colon:
- * only the exact word), "Wite: Emma" (misread: only with a colon or dash after it), "Daughter of John Smith".
+ * A row that starts with a relationship word: "Wife: Edith Whitmore", "SON - Tom", "Husband John Price" (no colon:
+ * only the exact word), "Wite: Edith" (misread: only with a colon or dash after it), "Daughter of John Smith".
  * `value` is what follows; it may be empty ("Children:" with the names on the rows below).
  */
 export function relativeLabel(text: string): { title: string; value: string } | null {
@@ -380,7 +380,7 @@ export function relativeLabel(text: string): { title: string; value: string } | 
     return t && /[A-Za-z]/.test(rest) ? { title: t, value: rest.trim() } : null;
   }
   const hasSep = sep.length > 0;
-  // without a colon or dash, only an exact word followed by a name ("Wife Emma Pagram"); never a lone word
+  // without a colon or dash, only an exact word followed by a name ("Wife Edith Whitmore"); never a lone word
   const title = relativeTitle(word, hasSep);
   if (!title) return null;
   if (!hasSep && !/^[A-Za-z(]/.test(rest)) return null;
@@ -458,7 +458,7 @@ const GENDER_RE = /^(f|m|female|male|woman|man|girl|boy)\.?$/i;
 const isGender = (t: string) => GENDER_RE.test(t.replace(/[^A-Za-z.]/g, ''));
 /** A single word that reads like an occupation: Geologist, Farmer, Tailor, Blacksmith, Seamstress… */
 const JOB_WORD = /^[A-Za-z]{4,}(ist|er|or|man|woman|maker|wright|smith|ian|ant|ent|ess|eer|ary|ic)$/i;
-/** "(née Lewis)" or any bracketed note on its own line (stray marks in front are ignored) */
+/** "(née Hale)" or any bracketed note on its own line (stray marks in front are ignored) */
 const FOLLOW_ON = /^[^A-Za-z(]{0,3}(\(.*\)?|n[eéèêë]{2}(?![A-Za-zÀ-ÿ]).*)$/i;
 
 /**
@@ -520,7 +520,7 @@ export function autoAssign(rows: OcrRow[]): Record<string, Assignment> {
       continue;
     }
     const t = r.text.trim();
-    // "(née Lewis)" under "Wife: Emma Pagram" is the wife's maiden name, not this person's: keep it with that line
+    // "(née Hale)" under "Wife: Edith Whitmore" is the wife's maiden name, not this person's: keep it with that line
     if ((FOLLOW_ON.test(t) || QUOTED_ONLY.test(t)) && prev && prev.target.startsWith('section:')) out[r.id] = { target: prev.target, value: t.replace(/^[^A-Za-z("“”‘’']+/, '') };
     else if (QUOTED_ONLY.test(t) && !used.has('knownAs')) take(r.id, { target: 'knownAs', value: t.match(QUOTED_ONLY)![1] });
     else if (isGender(t) && !used.has('gender')) take(r.id, { target: 'gender', value: t.replace(/[^A-Za-z]/g, '') });
