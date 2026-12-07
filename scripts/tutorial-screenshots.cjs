@@ -5,7 +5,9 @@
  *
  * Needs Playwright with Chromium available (`require('playwright')`); it builds the
  * app, starts `vite preview` on a spare port, captures each scene, then stops.
- * Each scene's file name must match an `image` in src/tutorial.ts.
+ * Each scene's file name must match an `image` in src/tutorial.ts. Every scene is captured twice: on a
+ * computer screen (public/tutorial/) and on a phone screen (public/tutorial/phone/, shown on phones).
+ * `--only=desk` or `--only=phone` captures just one of them.
  */
 const { spawn, execSync } = require('node:child_process');
 const fs = require('node:fs');
@@ -16,7 +18,10 @@ const ROOT = path.resolve(__dirname, '..');
 const OUT = path.join(ROOT, 'public', 'tutorial');
 const PORT = 4179;
 const URL = `http://127.0.0.1:${PORT}/family-tree/`;
-const VIEW = { width: 1280, height: 720 };
+const MODES = {
+  desk: { out: OUT, ctx: { viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 }, quality: 82 },
+  phone: { out: path.join(OUT, 'phone'), ctx: { viewport: { width: 390, height: 700 }, deviceScaleFactor: 2 }, quality: 72 },
+};
 
 const HL_CSS = `.tut-hl { outline: 3px solid #e8590c !important; outline-offset: 3px; border-radius: 8px; box-shadow: 0 0 0 9px rgba(232,89,12,0.18) !important; }`;
 
@@ -27,7 +32,8 @@ async function main() {
   const server = spawn('npx', ['vite', 'preview', '--host', '127.0.0.1', '--port', String(PORT), '--strictPort', '--bypass-lock'], { cwd: ROOT, stdio: 'ignore' });
   try {
     await waitFor(URL);
-    await capture();
+    const only = process.argv.find((a) => a.startsWith('--only='))?.slice(7);
+    for (const mode of Object.keys(MODES)) if (!only || only === mode) await capture(mode);
   } finally {
     server.kill();
   }
@@ -57,9 +63,13 @@ async function newUser(ctx, name, color, initials) {
   return page;
 }
 
-async function capture() {
+async function capture(mode) {
+  const { out: dir, ctx: ctxOpts, quality } = MODES[mode];
+  const phone = mode === 'phone';
+  console.log(phone ? 'Phone:' : 'Computer:');
+  fs.mkdirSync(dir, { recursive: true });
   const browser = await chromium.launch();
-  const ctx = await browser.newContext({ viewport: VIEW, deviceScaleFactor: 1 });
+  const ctx = await browser.newContext(ctxOpts);
   const page = await newUser(ctx, 'Alex Morgan', '#1c7ed6');
   await page.goto(URL);
   await page.waitForSelector('.card');
@@ -68,23 +78,38 @@ async function capture() {
 
   const shot = async (file) => {
     await page.waitForTimeout(250);
-    await page.screenshot({ path: path.join(OUT, file), type: 'jpeg', quality: 82 });
+    await page.screenshot({ path: path.join(dir, file), type: 'jpeg', quality });
     await page.evaluate(() => document.querySelectorAll('.tut-hl').forEach((e) => e.classList.remove('tut-hl')));
     console.log('  ✓', file);
   };
-  const hl = (sel) => page.locator(sel).first().evaluate((e) => e.classList.add('tut-hl'));
+  // highlight; on a phone (the card fills the screen) also scroll it to the top
+  const hl = (sel) =>
+    page
+      .locator(sel)
+      .first()
+      .evaluate((e, phone) => {
+        e.classList.add('tut-hl');
+        if (phone && e.closest('.panel')) e.scrollIntoView({ block: 'start' });
+      }, phone);
   const closePanel = async () => {
     if (await page.locator('.panel').count()) await page.click('.close-btn');
   };
   const open = async (name) => {
     await closePanel();
-    await page.click(`.card:has-text("${name}")`);
+    await page.locator('.react-flow__node', { hasText: name }).first().dispatchEvent('click');
     await page.waitForSelector('.panel');
+  };
+  // phones: the whole tree on screen (cards off screen can't be dragged between)
+  const fit = async () => {
+    if (!phone) return;
+    await page.click('.react-flow__controls-fitview');
+    await page.waitForTimeout(400);
   };
   const expand = (title) =>
     page.locator('.panel details.section > summary', { hasText: title }).first().evaluate((s) => (s.parentElement.open = true));
 
   // board
+  await fit();
   await shot('board.jpg');
 
   // new card
@@ -118,21 +143,34 @@ async function capture() {
 
   // connect: drag from Ruth's dot to Lily
   await closePanel();
-  await page.hover('.card:has-text("Ruth")');
-  const from = await page.locator('.react-flow__node:has-text("Ruth") .react-flow__handle[data-handleid="right"]').boundingBox();
-  const to = await page.locator('.react-flow__node:has-text("Lily") .react-flow__handle[data-handleid="left"]').boundingBox();
-  await page.mouse.move(from.x + 5, from.y + 5);
-  await page.mouse.down();
-  await page.mouse.move(to.x + 5, to.y + 5, { steps: 12 });
-  await page.mouse.up();
+  await fit();
+  if (phone) {
+    // phones don't zoom out far enough to drag between Ruth and Lily: use "+ Add relationship" on Ruth's card
+    await open('Ruth');
+    await page.click('.panel button.add:has-text("Add relationship")');
+  } else {
+    const fromName = 'Ruth';
+    await page.hover(`.card:has-text("${fromName}")`);
+    const from = await page.locator(`.react-flow__node:has-text("${fromName}") .react-flow__handle[data-handleid="right"]`).boundingBox();
+    const to = await page.locator('.react-flow__node:has-text("Lily") .react-flow__handle[data-handleid="left"]').boundingBox();
+    await page.mouse.move(from.x + 5, from.y + 5);
+    await page.mouse.down();
+    await page.mouse.move(to.x + 5, to.y + 5, { steps: 12 });
+    await page.mouse.up();
+  }
   await page.waitForSelector('.modal');
   await hl('.radio-list');
   await shot('connect.jpg');
   await page.click('.modal button:has-text("Cancel")');
 
   // move: hover a draggable line segment
+  await closePanel();
+  await fit();
   const seg = await page.evaluate(() => {
-    const r = [...document.querySelectorAll('.seg-handle.seg-y')].map((e) => e.getBoundingClientRect()).sort((a, b) => b.width - a.width)[0];
+    const r = [...document.querySelectorAll('.seg-handle.seg-y')]
+      .map((e) => e.getBoundingClientRect())
+      .filter((r) => r.left >= 0 && r.right <= innerWidth && r.top > 120 && r.bottom < innerHeight)
+      .sort((a, b) => b.width - a.width)[0];
     return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
   });
   await page.mouse.move(seg.x, seg.y);
@@ -206,11 +244,11 @@ async function capture() {
   const other = await newUser(ctx, 'Jordan Lee', '#2f9e44', 'JL');
   await other.goto(URL);
   await other.waitForSelector('.card');
-  await other.click('.card:has-text("Mary Elizabeth")');
+  await other.locator('.react-flow__node', { hasText: 'Mary Elizabeth' }).first().dispatchEvent('click');
   await other.click('[data-field="birth"] input[aria-label="Day"]');
   await other.mouse.move(640, 420);
   await page.waitForTimeout(800);
-  await page.click('.card:has-text("Mary Elizabeth")');
+  await page.locator('.react-flow__node', { hasText: 'Mary Elizabeth' }).first().dispatchEvent('click');
   await page.waitForTimeout(500);
   await other.mouse.move(520, 300, { steps: 4 });
   await page.waitForTimeout(500);
@@ -218,6 +256,7 @@ async function capture() {
   await shot('together.jpg');
 
   // chat: Jordan writes in the chat and comments on Edith's card; we get a red count, open the chat and reply
+  if (await other.locator('.panel').count()) await other.click('.panel .close-btn'); // a phone shows the card full-screen
   await other.click('.chat-btn');
   const ob = other.locator('.chat-panel .chat-composer textarea');
   await ob.pressSequentially('I found the discharge papers for @arth');
@@ -261,7 +300,7 @@ async function capture() {
   await login.fill('#login-password', 'xxxxxxxxxxxxxxxx');
   await login.click('text=Forgot password?');
   await login.waitForTimeout(250);
-  await login.screenshot({ path: path.join(OUT, 'signin.jpg'), type: 'jpeg', quality: 82 });
+  await login.screenshot({ path: path.join(dir, 'signin.jpg'), type: 'jpeg', quality });
   console.log('  ✓ signin.jpg');
   await login.close();
 
