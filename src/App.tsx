@@ -49,7 +49,7 @@ import { PhotoImportDialog } from './components/PhotoImportDialog';
 import { ProfileDialog } from './components/ProfileDialog';
 import { TutorialDialog } from './components/TutorialDialog';
 import { StorageWarning } from './components/StorageWarning';
-import { describe, entryFor, mergeEntries, pushEntry, restore, stillAsLeft, typingIn, UNDO_MAX_AGE_MS, type UndoEntry } from './undo';
+import { changeDetails, describe, entryFor, undoOnly, mergeEntries, pushEntry, restore, stillAsLeft, typingIn, UNDO_MAX_AGE_MS, type UndoEntry } from './undo';
 import { binFileIds, binItemsFor, restoreFromBin } from './bin';
 import { RecycleBinDialog } from './components/RecycleBinDialog';
 import { HistoryDialog } from './components/HistoryDialog';
@@ -486,6 +486,23 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
     flashTimer.current = setTimeout(() => setFlash(null), 1600);
   };
 
+  /** After an undo / redo: send the change to everyone, and let go of files nothing uses any more. */
+  const publishUndo = useCallback(
+    (cur: Tree, next: Tree) => {
+      // files no longer used (an upload undone, a removal redone): deleted later, like any removal
+      const filesIn = (t: Tree) => new Set([...Object.values(t.people).flatMap((p) => p.documents.flatMap(docFileIds)), ...binFileIds(t.bin)]);
+      const still = filesIn(next);
+      retireFileIds([...filesIn(cur)].filter((f) => !still.has(f)));
+      const d = diffTrees(cur, next);
+      d.people.upsert.forEach((person) => share({ type: 'person', person }));
+      d.people.remove.forEach((id) => share({ type: 'person-delete', id }));
+      if (d.relationships.upsert.length || d.relationships.remove.length) share({ type: 'rels', ...d.relationships });
+      if (d.templates.upsert.length || d.templates.remove.length) share({ type: 'bulk', people: [], templates: next.templates ?? [] });
+      if (d.bin.upsert.length || d.bin.remove.length) share({ type: 'bin', ...d.bin });
+    },
+    [share],
+  );
+
   /** Undo (or redo) our last change, unless someone else has changed the same things since. */
   const undoRedo = useCallback(
     (dir: 'undo' | 'redo', quiet = false): boolean => {
@@ -511,23 +528,14 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
       }
       const next = restore(cur, dir === 'undo' ? e.before : e.after);
       commit(next);
-      // files no longer used (an upload undone, a removal redone): deleted later, like any removal
-      const filesIn = (t: Tree) => new Set([...Object.values(t.people).flatMap((p) => p.documents.flatMap(docFileIds)), ...binFileIds(t.bin)]);
-      const still = filesIn(next);
-      retireFileIds([...filesIn(cur)].filter((f) => !still.has(f)));
-      const d = diffTrees(cur, next);
-      d.people.upsert.forEach((person) => share({ type: 'person', person }));
-      d.people.remove.forEach((id) => share({ type: 'person-delete', id }));
-      if (d.relationships.upsert.length || d.relationships.remove.length) share({ type: 'rels', ...d.relationships });
-      if (d.templates.upsert.length || d.templates.remove.length) share({ type: 'bulk', people: [], templates: next.templates ?? [] });
-      if (d.bin.upsert.length || d.bin.remove.length) share({ type: 'bin', ...d.bin });
+      publishUndo(cur, next);
       (dir === 'undo' ? future : history).current.push(e);
       syncUndo();
       setOpenPersonId((o) => (o && next.people[o] ? o : null));
       if (!quiet) showFlash(`${dir === 'undo' ? '↶ Undone' : '↷ Redone'}: ${e.label ?? ''}`.replace(/: $/, ''));
       return true;
     },
-    [readOnly, commit, share, syncUndo],
+    [readOnly, commit, publishUndo, syncUndo],
   );
 
   // Ctrl+Z / ⌘Z undo, Ctrl+Shift+Z / Ctrl+Y redo. Inside a text box the browser's own text undo is used.
@@ -555,6 +563,33 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
       if (done) showFlash(`${dir === 'undo' ? '↶ Undid' : '↷ Redid'} ${done} step${done === 1 ? '' : 's'}`);
     },
     [undoRedo],
+  );
+
+  /**
+   * History → "Undo only this": reverse just what one earlier step changed, keeping everything done since.
+   * It becomes a new step ("Undid only: …"), so it can be undone in turn; the original leaves the list.
+   */
+  const undoOneStep = useCallback(
+    (e: UndoEntry) => {
+      const cur = treeRef.current;
+      if (readOnly || !cur) return;
+      const r = undoOnly(cur, e, nameOf);
+      if ('problem' in r) return void tellUser(`"${e.label ?? 'That change'}" can't be undone on its own`, r.problem);
+      const next = r.tree;
+      const step = entryFor(cur, next);
+      history.current = history.current.filter((x) => x !== e);
+      if (!step) {
+        syncUndo();
+        return void tellUser('Nothing to undo', `"${e.label ?? 'That change'}" has already been undone.`);
+      }
+      step.label = `Undid only: ${e.label ?? 'a change'}`;
+      remember(step);
+      commit(next);
+      publishUndo(cur, next);
+      setOpenPersonId((o) => (o && next.people[o] ? o : null));
+      showFlash(`↶ Undid only: ${e.label ?? 'a change'}`);
+    },
+    [readOnly, nameOf, syncUndo, remember, commit, publishUndo],
   );
 
   // ---------- recycle bin ----------
@@ -1103,6 +1138,8 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
           future={undoable.future.filter((e) => Date.now() - e.at < UNDO_MAX_AGE_MS)}
           onUndo={(n) => undoRedoMany('undo', n)}
           onRedo={(n) => undoRedoMany('redo', n)}
+          onUndoOnly={undoOneStep}
+          details={(e) => changeDetails(e, nameOf)}
           onClose={() => setHistoryOpen(false)}
         />
       )}

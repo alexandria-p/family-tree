@@ -183,7 +183,8 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     body: [
       'Anything removed (a card, a section, a field, a file or document, a job, a connection or a section template) goes to the recycle bin for 30 days. Open it from "Advanced" → "Recycle bin" and click "Put back": it returns to where it was, for everyone. Filter by cards, sections & fields, or files. Something removed from a card that has since been deleted can only go back once the card is back. A template put back is linked to its sections on cards again.',
       'Click 🗑 to delete one thing for good, or "Empty the bin" for everything. After 30 days things are deleted automatically (they\'re still in the nightly backups).',
-      '"Advanced" → "History" lists your own changes from the last hour, newest first. Click "Undo back to here" to undo a change and everything you did after it, or "Redo" to put undone changes back. It\'s the same as pressing Ctrl+Z (⌘Z on a Mac) several times.',
+      '"Advanced" → "History" lists your own changes from the last hour with the time of each, most recent at the top. Click "Details" on one to see which fields it changed, with the old value crossed out and the new one beside it.',
+      '"Undo only this" takes back just that change and keeps everything you did after it (if something it changed has been changed again since, it says so and changes nothing). "Undo back to here" takes back that change and everything after it, like pressing Ctrl+Z (⌘Z on a Mac) several times. "Redo" puts undone changes back.',
     ],
   },
   {
