@@ -23,7 +23,7 @@ export function supabase() {
   }
 
   // A stable sort for paging, by each table's primary key (supabase/migrations/0001_init.sql).
-  const ORDER = { trees: 'created_at,id', tree_members: 'tree_id,user_id', heartbeat: 'source', orphan_files: 'path' };
+  const ORDER = { trees: 'created_at,id', tree_members: 'tree_id,user_id', heartbeat: 'source', orphan_files: 'path', chat_reads: 'tree_id,user_id' };
   return {
     url,
     /** Every row of a table (paged), optionally filtered with a PostgREST query string. */

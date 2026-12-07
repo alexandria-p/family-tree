@@ -38,7 +38,7 @@ if (recipient && !/^age1[0-9a-z]{20,}$/.test(recipient)) throw new Error('BACKUP
 const trees = await db.rows('trees');
 const profiles = await db.rows('profiles');
 const out = { format: 'family-tree-backup', version: 1, createdAt: started.toISOString(), profiles, trees: [] };
-const totals = { trees: trees.length, people: 0, relationships: 0, templates: 0, files: 0, fileBytes: 0, missingFiles: 0 };
+const totals = { trees: trees.length, people: 0, relationships: 0, templates: 0, chat: 0, files: 0, fileBytes: 0, missingFiles: 0 };
 const fileUse = []; // per tree: files in this backup, and every string the tree's data contains
 
 /** Every string anywhere in a value (file ids are stored as strings in documents; scanning all of them means a
@@ -58,13 +58,14 @@ for (const t of trees) {
     if (/PGRST205|Could not find the table/.test(String(e?.message))) return [];
     throw e;
   };
-  const [people, rels, tpls, bin, members, chat] = await Promise.all([
+  const [people, rels, tpls, bin, members, chat, chatReads] = await Promise.all([
     db.rows('people', q),
     db.rows('relationships', q),
     db.rows('section_templates', q),
     db.rows('bin_items', q).catch(orEmpty),
     db.rows('tree_members', q),
     db.rows('chat_messages', q).catch(orEmpty),
+    db.rows('chat_reads', q).catch(orEmpty),
   ]);
   const files = {};
   for (const f of await db.listFiles(t.id)) {
@@ -82,6 +83,7 @@ for (const t of trees) {
   totals.people += people.length;
   totals.relationships += rels.length;
   totals.templates += tpls.length;
+  totals.chat += chat.length;
   out.trees.push({
     id: t.id,
     name: t.name,
@@ -89,6 +91,8 @@ for (const t of trees) {
     members: members.map((m) => ({ userId: m.user_id, role: m.role })),
     // The chat and card comments (not part of the tree itself, so not in the Import file below)
     chat: chat.map((m) => ({ id: m.id, authorId: m.author_id, createdAt: m.created_at, ...m.data })),
+    // what each person had read (for the unread counts)
+    chatReads: chatReads.map((r) => ({ userId: r.user_id, lastReadAt: r.last_read_at, seen: r.seen ?? [] })),
     // Same shape as the app's Export file (src/storage.ts exportTree) → restorable with Import.
     export: {
       format: 'family-tree-export',
@@ -224,6 +228,7 @@ summary(
     `| People | ${totals.people} |`,
     `| Relationships | ${totals.relationships} |`,
     `| Templates | ${totals.templates} |`,
+    `| Chat messages & comments | ${totals.chat} |`,
     `| Files | ${totals.files} (${mb(totals.fileBytes)})${totals.missingFiles ? ` — ⚠️ ${totals.missingFiles} could not be downloaded` : ''} |`,
     `| Backup size | ${mb(body.length)}${recipient ? ' (encrypted)' : ''} |`,
     pruned.length ? `| Old backups removed | ${pruned.length} |` : '',

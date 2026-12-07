@@ -100,6 +100,7 @@ export function useChatState({ cloud, me, peers = [], send: sendOp }: { cloud: C
       setMessages(r.messages);
       setHasOlder(r.hasOlder);
       setRead({ lastRead: r.lastRead, seen: r.seen });
+      askMembers((n) => n + 1); // names / colours may have changed while we were away
     } catch (e) {
       console.error(e);
     }
@@ -108,6 +109,7 @@ export function useChatState({ cloud, me, peers = [], send: sendOp }: { cloud: C
 
   // everyone in the tree, for @mentions (their names also serve as message authors)
   const [members, setMembers] = useState<Record<string, ChatAuthor>>({});
+  const [membersAsked, askMembers] = useState(0);
   useEffect(() => {
     if (!cloud) return;
     loadTreeUsers(cloud.id).then(
@@ -118,7 +120,7 @@ export function useChatState({ cloud, me, peers = [], send: sendOp }: { cloud: C
       },
       (e) => console.error(e),
     );
-  }, [cloud]);
+  }, [cloud, membersAsked]);
 
   // look up the names of people who wrote (once each)
   useEffect(() => {
@@ -219,27 +221,25 @@ export function useChatState({ cloud, me, peers = [], send: sendOp }: { cloud: C
     }
   }, [cloud, chatFrom]);
 
-  const authorOf = useCallback(
-    (m: ChatMessage): ChatAuthor =>
-      m.authorId === myId && me
-        ? { name: me.name, color: me.color, initials: me.initials }
-        : (authors[m.authorId] ?? m.author ?? { name: 'Someone', color: '#868e96' }),
-    [authors, me, myId],
-  );
-
   const unreadList = useMemo(() => messages.filter(isUnread), [messages, isUnread]);
   const unreadMentions = useMemo(() => unreadList.filter((m) => mentionsUser(m.text, myId)).length, [unreadList, myId]);
 
-  // Local demo: the people using the app are whoever has written in the chat, plus you
+  /**
+   * Names and colours, newest wins: profiles (loaded on start and after a reconnect), then whoever is online
+   * now (their live presence, so a changed name or colour shows straight away in every message), then you.
+   * Local demo: the people using the app are whoever has written in the chat or is online, plus you.
+   */
   const users = useMemo(() => {
-    const out: Record<string, ChatAuthor> = { ...members };
-    if (!cloud) {
-      for (const m of messages) if (m.author && !out[m.authorId]) out[m.authorId] = m.author;
-      for (const p of peers) out[p.id] ??= { name: p.name, color: p.color, initials: p.initials };
+    const out: Record<string, ChatAuthor> = { ...authors, ...members };
+    if (!cloud) for (const m of messages) if (m.author && !out[m.authorId]) out[m.authorId] = m.author;
+    for (const p of peers) {
+      const id = cloud ? p.userId : p.id;
+      if (id) out[id] = { name: p.name, color: p.color, ...(p.initials ? { initials: p.initials } : {}) };
     }
     if (me && myId) out[myId] = { name: me.name, color: me.color, initials: me.initials };
     return out;
-  }, [members, messages, cloud, me, myId, peers]);
+  }, [authors, members, messages, cloud, me, myId, peers]);
+  const authorOf = useCallback((m: ChatMessage): ChatAuthor => users[m.authorId] ?? m.author ?? { name: 'Someone', color: '#868e96' }, [users]);
 
   const state: ChatState = {
     messages,
