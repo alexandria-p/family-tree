@@ -37,8 +37,9 @@ import { deleteDocFiles, retireDocFiles, storage, useFileUrl } from '../storage'
 import { fieldInUse, findTemplate, proposedFromSection, saveAsTemplate, sectionFromTemplate, templatesOf, updateTemplateFromSection } from '../templates';
 import { ApplyTemplateDialog } from './TemplatesDialog';
 import { confirmAction, tellUser } from './ConfirmDialog';
-import type { CustomSection, DocItem, FieldType, Gender, Person, SectionField } from '../types';
+import type { CustomSection, DocItem, FieldType, Gender, Job, Person, SectionField } from '../types';
 import { AdvancedMenu } from './AdvancedMenu';
+import { EyeIcon } from './Icons';
 import { DocPreview } from './DocPreview';
 import { CardReadView } from './CardReadView';
 import { FuzzyDateInput } from './FuzzyDateInput';
@@ -201,7 +202,7 @@ export function DetailPanel({ personId, onClose }: { personId: string; onClose: 
             ✎ Edit
           </button>
           <button role="tab" className={view === 'read' ? 'on' : ''} aria-selected={view === 'read'} onClick={() => switchTo('read')}>
-            👁 Read
+            <EyeIcon /> Read
           </button>
         </div>
         )}
@@ -440,6 +441,27 @@ function JobsSection({ person, up }: { person: Person; up: Up }) {
           <PField k={`job:${j.id}:end`} label="End">
             <FuzzyDateInput value={j.end} onChange={(d) => up((x) => void (x.jobs[i].end = d))} />
           </PField>
+          {j.notes !== undefined && (
+            <PField k={`job:${j.id}:notes`} label="Notes">
+              <LimitedTextarea max={LIMIT.paragraph} rows={3} value={j.notes} onChange={(e) => up((x) => void (x.jobs[i].notes = e.target.value))} />
+              <button
+                className="link"
+                onClick={async () =>
+                  (!j.notes?.trim() ||
+                    (await confirmAction({ title: 'Are you sure you want to remove the notes on this job?', message: 'You can get them back with Undo.', confirmLabel: 'Remove notes' }))) &&
+                  up((x) => void delete x.jobs[i].notes)
+                }
+              >
+                Remove notes
+              </button>
+            </PField>
+          )}
+          <JobDocs
+            person={person}
+            job={j}
+            up={(fn) => up((x) => fn(x.jobs[i], x))}
+            onAddNotes={j.notes === undefined ? () => up((x) => void (x.jobs[i].notes = '')) : undefined}
+          />
           <button
             className="link danger"
             onClick={async () =>
@@ -455,6 +477,129 @@ function JobsSection({ person, up }: { person: Person; up: Up }) {
         + Add job
       </button>
     </details>
+  );
+}
+
+/** A job's documents: thumbnails, plus upload or choose one from this card's documents. */
+function JobDocs({
+  person,
+  job,
+  up,
+  onAddNotes,
+}: {
+  person: Person;
+  job: Job;
+  up: (fn: (j: Job, p: Person) => void) => void;
+  onAddNotes?: () => void;
+}) {
+  const { tree } = useBoard();
+  const input = useRef<HTMLInputElement>(null);
+  const [linking, setLinking] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const docs = personDocs(tree, person);
+  const mine = (job.docIds ?? []).map((id) => docs.find((d) => d.id === id)).filter((d): d is (typeof docs)[number] => !!d);
+  const others = docs.filter((d) => !(job.docIds ?? []).includes(d.id));
+  const attach = (id: string) => up((j) => void (j.docIds = [...(j.docIds ?? []).filter((x) => x !== id), id]));
+
+  const upload = async (files: FileList | null) => {
+    if (!files?.length) return;
+    const added = await uploadFiles([...files]);
+    if (!added.length) return;
+    up((j, p) => {
+      p.documents.push(...added);
+      j.docIds = [...(j.docIds ?? []), ...added.map((d) => d.id)];
+    });
+    if (input.current) input.current.value = '';
+  };
+
+  return (
+    <div className="job-docs">
+      {mine.length > 0 && (
+        <div className="job-doc-list">
+          {mine.map((d) => (
+            <div key={d.id} className="job-doc">
+              {/* the same row as under Documents: name, date, description, preview, download, edit */}
+              <DocRow doc={d} person={person} up={(fn) => up((_, p) => fn(p))} />
+              <button
+                className="link job-doc-off"
+                title="It stays in this card's Documents"
+                onClick={() => up((j) => void (j.docIds = (j.docIds ?? []).filter((x) => x !== d.id)))}
+              >
+                Take off this job
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+      {adding ? (
+        <div className="job-doc-add">
+          <button className="add" onClick={() => input.current?.click()}>
+            + Upload photo or file
+          </button>
+          {others.length > 0 && (
+            <select
+              value=""
+              onChange={(e) => {
+                if (e.target.value) attach(e.target.value);
+                setAdding(false);
+              }}
+              aria-label="Choose one of this card's documents"
+            >
+              <option value="">Or choose one of this card's documents…</option>
+              {others.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name || d.fileName || 'Untitled'}
+                </option>
+              ))}
+            </select>
+          )}
+          <div className="job-doc-add-more">
+            <button className="link" onClick={() => setLinking(true)}>
+              From another person's card…
+            </button>
+            <button className="link" onClick={() => setAdding(false)}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="btn-row">
+          {onAddNotes && (
+            <button className="add" onClick={onAddNotes}>
+              + Add notes
+            </button>
+          )}
+          <button className="add" onClick={() => setAdding(true)}>
+            + Add document
+          </button>
+        </div>
+      )}
+      <input
+        ref={input}
+        type="file"
+        multiple
+        accept={ATTACH_ACCEPT}
+        hidden
+        onChange={(e) => {
+          void upload(e.target.files);
+          setAdding(false);
+        }}
+      />
+      {linking && (
+        <LinkDocPicker
+          person={person}
+          onPick={(ownerId, docId) => {
+            up((j, p) => {
+              const id = linkDoc(tree, p, ownerId, docId, []);
+              if (id) j.docIds = [...(j.docIds ?? []).filter((x) => x !== id), id];
+            });
+            setLinking(false);
+            setAdding(false);
+          }}
+          onCancel={() => setLinking(false)}
+        />
+      )}
+    </div>
   );
 }
 
@@ -855,7 +1000,7 @@ function DocRow({
               </button>
               {shown.fileId && (
                 <button type="button" className="link" onClick={() => setPreviewing(true)}>
-                  👁 Preview
+                  <EyeIcon /> Preview
                 </button>
               )}
               <input ref={replaceInput} type="file" accept={ATTACH_ACCEPT} hidden onChange={(e) => chooseReplacement(e.target.files?.[0])} />
@@ -983,7 +1128,7 @@ function DocRow({
           <div className="doc-actions">
             {doc.fileId && (
               <button className="link" onClick={() => setPreviewing(true)}>
-                👁 Preview
+                <EyeIcon /> Preview
               </button>
             )}
             <button className="link" onClick={() => setDraft(draftOf(doc))}>

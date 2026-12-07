@@ -390,6 +390,11 @@ function personChanges(p0: Person | null, p1: Person | null, out: ChangeLine[]) 
     add('Job title', j0.title, j1.title);
     add(`${n} › From`, j0.start, j1.start);
     add(`${n} › To`, j0.end, j1.end);
+    add(`${n} › Notes`, j0.notes, j1.notes);
+    if (!same(j0.docIds ?? [], j1.docIds ?? [])) {
+      const names = (j: typeof j0) => (j.docIds ?? []).map((id) => { const d = p1.documents.find((x) => x.id === id) ?? p0.documents.find((x) => x.id === id); return d?.name || d?.fileName || 'a document'; }).join(', ');
+      add(`${n} › Documents`, names(j0), names(j1));
+    }
   });
 }
 

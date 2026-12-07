@@ -55,6 +55,7 @@ import { RecycleBinDialog } from './components/RecycleBinDialog';
 import { HistoryDialog } from './components/HistoryDialog';
 import { TemplatesDialog } from './components/TemplatesDialog';
 import { ConfirmHost } from './components/ConfirmDialog';
+import { QuestionIcon, RedoIcon, TutorialIcon, UndoIcon } from './components/Icons';
 import { AdvancedMenu } from './components/AdvancedMenu';
 import { TUTORIAL_SEEN_KEY } from './tutorial';
 import { Avatar, PeerCursors } from './components/Presence';
@@ -532,7 +533,7 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
       (dir === 'undo' ? future : history).current.push(e);
       syncUndo();
       setOpenPersonId((o) => (o && next.people[o] ? o : null));
-      if (!quiet) showFlash(`${dir === 'undo' ? '↶ Undone' : '↷ Redone'}: ${e.label ?? ''}`.replace(/: $/, ''));
+      if (!quiet) showFlash(`${dir === 'undo' ? 'Undone' : 'Redone'}: ${e.label ?? ''}`.replace(/: $/, ''));
       return true;
     },
     [readOnly, commit, publishUndo, syncUndo],
@@ -560,7 +561,7 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
     (dir: 'undo' | 'redo', n: number) => {
       let done = 0;
       while (done < n && undoRedo(dir, true)) done++;
-      if (done) showFlash(`${dir === 'undo' ? '↶ Undid' : '↷ Redid'} ${done} step${done === 1 ? '' : 's'}`);
+      if (done) showFlash(`${dir === 'undo' ? 'Undid' : 'Redid'} ${done} step${done === 1 ? '' : 's'}`);
     },
     [undoRedo],
   );
@@ -587,7 +588,7 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
       commit(next);
       publishUndo(cur, next);
       setOpenPersonId((o) => (o && next.people[o] ? o : null));
-      showFlash(`↶ Undid only: ${e.label ?? 'a change'}`);
+      showFlash(`Undid only: ${e.label ?? 'a change'}`);
     },
     [readOnly, nameOf, syncUndo, remember, commit, publishUndo],
   );
@@ -1012,16 +1013,16 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
 
           <Panel position="top-left" className="toolbar">
             <strong className="brand">🌳 <span className="brand-text">Family Tree</span></strong>
-            <button onClick={addBlank}>
+            <button className="new-card" onClick={addBlank}>
               + <span className="label">New card</span>
             </button>
             {!readOnly && (
               <span className="undo-redo">
                 <button onClick={() => undoRedo('undo')} disabled={!undoable.undo} title="Undo (Ctrl+Z)" aria-label="Undo">
-                  ↶
+                  <UndoIcon />
                 </button>
                 <button onClick={() => undoRedo('redo')} disabled={!undoable.redo} title="Redo (Ctrl+Shift+Z)" aria-label="Redo">
-                  ↷
+                  <RedoIcon />
                 </button>
               </span>
             )}
@@ -1048,7 +1049,8 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
             <input ref={importInput} type="file" accept="application/json,.json" hidden onChange={(e) => doImport(e.target.files?.[0])} />
             <span className="sep" />
             <button onClick={() => setTutorialOpen(true)} title="View tutorial">
-              ❔ <span className="label">View tutorial</span>
+              <TutorialIcon />
+              <QuestionIcon /> <span className="label">View tutorial</span>
             </button>
             <span className="sep" />
             <SaveIndicator save={save} onSave={saveNow} readOnly={readOnly} />

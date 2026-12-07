@@ -108,6 +108,8 @@ export function CardReadView({ person }: { person: Person }) {
                     · {formatDate(j.start) || '?'} – {formatDate(j.end) || ''}
                   </span>
                 )}
+                {j.notes?.trim() && <p className="read-text job-notes">{j.notes}</p>}
+                {(j.docIds ?? []).map((id) => docs.find((d) => d.id === id)).map((d) => d && <ReadDoc key={d.id} doc={d} onPreview={setPreview} />)}
               </li>
             ))}
           </ul>
