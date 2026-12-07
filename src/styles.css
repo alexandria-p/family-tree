@@ -344,11 +344,14 @@ button, .chip, summary, a { touch-action: manipulation; } /* no double-tap zoom 
     padding: 0; width: 38px; height: 38px; min-height: 0; min-width: 0; flex: none; display: inline-grid; place-items: center; white-space: nowrap; font-size: 17px; line-height: 1;
   }
   .toolbar .adv-caret { display: none; }
+  /* "New card" stays spelled out: it's the main thing to do */
+  .toolbar > button.new-card { width: auto; padding: 0 10px; display: inline-flex; gap: 4px; font-size: 15px; }
+  .toolbar > button.new-card .label { display: inline; }
   .toolbar .undo-redo { display: inline-flex; gap: 4px; }
   /* the menu hangs from the toolbar's left edge, so it stays on screen */
   .toolbar .adv-menu { position: static; }
   .toolbar .adv-menu-list { left: 0; right: auto; width: min(300px, calc(100vw - 20px)); }
-  .save { font-size: 11px; white-space: normal; max-width: 70px; line-height: 1.2; padding: 4px; }
+  .save { font-size: 11px; white-space: nowrap; line-height: 1.2; padding: 2px 4px; min-height: 0; }
 }
 
 /* tutorial wizard */

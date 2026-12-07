@@ -1013,7 +1013,7 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
 
           <Panel position="top-left" className="toolbar">
             <strong className="brand">🌳 <span className="brand-text">Family Tree</span></strong>
-            <button onClick={addBlank}>
+            <button className="new-card" onClick={addBlank}>
               + <span className="label">New card</span>
             </button>
             {!readOnly && (
