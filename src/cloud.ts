@@ -1,6 +1,6 @@
 import { supabase } from './supabase';
 import type { StorageAdapter } from './storage';
-import type { Person, Relationship, SectionTemplate, Tree } from './types';
+import type { BinItem, Person, Relationship, SectionTemplate, Tree } from './types';
 
 /**
  * The shared tree in Supabase (tables and policies: supabase/migrations).
@@ -49,7 +49,7 @@ export async function findMyTree(userId: string): Promise<CloudTree> {
   return { id: tree.id, name: tree.name, role: m.role as Role };
 }
 
-const TABLES = { people: 'people', relationships: 'relationships', templates: 'section_templates' } as const;
+const TABLES = { people: 'people', relationships: 'relationships', templates: 'section_templates', bin: 'bin_items' } as const;
 const PAGE = 1000;
 
 async function allRows<T>(table: string, treeId: string): Promise<T[]> {
@@ -63,12 +63,13 @@ async function allRows<T>(table: string, treeId: string): Promise<T[]> {
 }
 
 export async function loadTree(treeId: string): Promise<Tree> {
-  const [people, relationships, templates] = await Promise.all([
+  const [people, relationships, templates, bin] = await Promise.all([
     allRows<Person>(TABLES.people, treeId),
     allRows<Relationship>(TABLES.relationships, treeId),
     allRows<SectionTemplate>(TABLES.templates, treeId),
+    allRows<BinItem>(TABLES.bin, treeId),
   ]);
-  return { version: 1, people: Object.fromEntries(people.map((p) => [p.id, p])), relationships, templates };
+  return { version: 1, people: Object.fromEntries(people.map((p) => [p.id, p])), relationships, templates, bin };
 }
 
 // ---------- comparing and saving ----------
@@ -89,6 +90,7 @@ export interface TreeDiff {
   people: Changes<Person>;
   relationships: Changes<Relationship>;
   templates: Changes<SectionTemplate>;
+  bin: Changes<BinItem>;
 }
 
 export function diffList<T extends { id: string }>(before: T[], after: T[]): Changes<T> {
@@ -106,11 +108,12 @@ export function diffTrees(base: Tree, next: Tree): TreeDiff {
     people: diffList(Object.values(base.people), Object.values(next.people)),
     relationships: diffList(base.relationships, next.relationships),
     templates: diffList(base.templates ?? [], next.templates ?? []),
+    bin: diffList(base.bin ?? [], next.bin ?? []),
   };
 }
 
 export const isEmptyDiff = (d: TreeDiff) =>
-  !d.people.upsert.length && !d.people.remove.length && !d.relationships.upsert.length && !d.relationships.remove.length && !d.templates.upsert.length && !d.templates.remove.length;
+  !d.people.upsert.length && !d.people.remove.length && !d.relationships.upsert.length && !d.relationships.remove.length && !d.templates.upsert.length && !d.templates.remove.length && !d.bin.upsert.length && !d.bin.remove.length;
 
 export function applyList<T extends { id: string }>(list: T[], c: Changes<T>): T[] {
   const up = new Map(c.upsert.map((x) => [x.id, x]));
@@ -130,6 +133,7 @@ export function applyDiff(base: Tree, d: TreeDiff): Tree {
     people,
     relationships: applyList(base.relationships, d.relationships),
     templates: applyList(base.templates ?? [], d.templates),
+    bin: applyList(base.bin ?? [], d.bin),
   };
 }
 
@@ -151,6 +155,7 @@ export async function saveDiff(treeId: string, d: TreeDiff): Promise<void> {
   await write(TABLES.templates, treeId, d.templates);
   await write(TABLES.people, treeId, d.people);
   await write(TABLES.relationships, treeId, d.relationships);
+  await write(TABLES.bin, treeId, d.bin);
 }
 
 // ---------- files ----------

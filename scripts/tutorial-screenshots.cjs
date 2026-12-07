@@ -244,6 +244,20 @@ async function capture() {
   await shot('saving.jpg');
   await page.keyboard.press('Escape');
 
+  // recycle bin: remove a section from a card, then open Advanced → Recycle bin
+  await page.locator('.react-flow__node', { hasText: 'Arthur' }).first().dispatchEvent('click');
+  await page.waitForSelector('.panel details.section.custom');
+  await page.locator('.panel details.section.custom').first().locator('.adv-menu > button').click();
+  await page.click('.adv-menu-list button:has-text("Remove section")');
+  await page.locator('.confirm-dialog .modal-actions button').last().click();
+  await page.click('.panel button[aria-label="Close"], .panel .close');
+  await page.waitForTimeout(250);
+  await page.click('.toolbar .adv-menu > button');
+  await page.click('.adv-menu-list button:has-text("Recycle bin")');
+  await page.waitForSelector('.recycle-bin');
+  await hl('.bin-list li button.primary');
+  await shot('bin.jpg');
+
   await browser.close();
 }
 

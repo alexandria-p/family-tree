@@ -215,7 +215,7 @@ export function TemplatesDialog({ onClose }: { onClose: () => void }) {
                         onClick={async () =>
                           (await confirmAction({
                             title: `Are you sure you want to delete the template "${t.title || 'Untitled'}"?`,
-                            message: 'Cards using it keep their sections and fields; they just stop being linked to it.',
+                            message: 'Cards using it keep their sections and fields; they just stop being linked to it. You can put the template back from Advanced → Recycle bin for 30 days.',
                             confirmLabel: 'Delete template',
                           })) && updateBoard((x) => deleteTemplate(x, t.id))
                         }

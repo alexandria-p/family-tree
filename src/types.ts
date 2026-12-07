@@ -161,4 +161,34 @@ export interface Tree {
   relationships: Relationship[];
   /** Section templates. Optional for data saved before templates existed. */
   templates?: SectionTemplate[];
+  /** Recycle bin: things removed from the tree, kept 30 days so they can be put back. Optional for older data. */
+  bin?: BinItem[];
+}
+
+export type BinKind = 'card' | 'section' | 'field' | 'document' | 'job' | 'relationship' | 'template';
+
+/** Something removed from the tree, as it was, with where it was (so it can go back in the same place). */
+export interface BinItem {
+  id: string;
+  kind: BinKind;
+  /** What it was, e.g. 'Section "Army service"'. */
+  label: string;
+  /** Whose card it was on (or the card itself), by name at the time. */
+  from?: string;
+  deletedAt: string;
+  /** Who removed it (their profile name). */
+  deletedBy?: string;
+  /** The card it was on (or the card itself, for kind 'card'). */
+  personId?: string;
+  /** field: the section it was in. */
+  sectionId?: string;
+  /** Its position in its list (sections, fields, documents, jobs, templates). */
+  index?: number;
+  /** The removed thing itself: Person, CustomSection, SectionField, DocItem, Job, Relationship or SectionTemplate. */
+  item: unknown;
+  /** card: the lines it had (put back where both cards still exist). document: whether it was the card's picture. */
+  rels?: Relationship[];
+  wasProfile?: boolean;
+  /** template: the card sections that used it (and their fields' links to its fields), relinked when it's put back. */
+  links?: { personId: string; sectionId: string; fields: [string, string][] }[];
 }

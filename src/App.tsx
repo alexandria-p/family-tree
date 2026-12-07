@@ -49,7 +49,10 @@ import { PhotoImportDialog } from './components/PhotoImportDialog';
 import { ProfileDialog } from './components/ProfileDialog';
 import { TutorialDialog } from './components/TutorialDialog';
 import { StorageWarning } from './components/StorageWarning';
-import { entryFor, mergeEntries, pushEntry, restore, stillAsLeft, typingIn, UNDO_MAX_AGE_MS, type UndoEntry } from './undo';
+import { changeDetails, describe, entryFor, undoOnly, mergeEntries, pushEntry, restore, stillAsLeft, typingIn, UNDO_MAX_AGE_MS, type UndoEntry } from './undo';
+import { binFileIds, binItemsFor, restoreFromBin } from './bin';
+import { RecycleBinDialog } from './components/RecycleBinDialog';
+import { HistoryDialog } from './components/HistoryDialog';
 import { TemplatesDialog } from './components/TemplatesDialog';
 import { ConfirmHost } from './components/ConfirmDialog';
 import { AdvancedMenu } from './components/AdvancedMenu';
@@ -85,6 +88,7 @@ interface Unsent {
   people: Set<string>;
   rels: Set<string>;
   templates: boolean;
+  bin: Set<string>;
 }
 
 function Board({ initial, cloud, initialUnsaved }: AppProps) {
@@ -100,7 +104,7 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
   const dirty = useRef(!!initialUnsaved);
   const [save, setSave] = useState<SaveState>({ status: initialUnsaved ? 'dirty' : 'saved' });
   const readOnly = cloud?.role === 'viewer';
-  const unsent = useRef<Unsent>({ people: new Set(), rels: new Set(), templates: false });
+  const unsent = useRef<Unsent>({ people: new Set(), rels: new Set(), templates: false, bin: new Set() });
   const reloadPending = useRef(false);
   const [openPersonId, setOpenPersonId] = useState<string | null>(null);
   const [relDialog, setRelDialog] = useState<RelDialogState | null>(null);
@@ -124,19 +128,34 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
   /** undefined: not grouping; null: grouping, nothing yet; entry: grouping */
   const grouping = useRef<UndoEntry | null | undefined>(undefined);
   const dragging = useRef(false);
-  const [undoable, setUndoable] = useState({ undo: false, redo: false });
-  const syncUndo = useCallback(() => setUndoable({ undo: history.current.length > 0, redo: future.current.length > 0 }), []);
+  const [undoable, setUndoable] = useState({ undo: false, redo: false, past: [] as UndoEntry[], future: [] as UndoEntry[] });
+  const syncUndo = useCallback(
+    () => setUndoable({ undo: history.current.length > 0, redo: future.current.length > 0, past: history.current, future: future.current }),
+    [],
+  );
+  const nameOf = useCallback((id: string) => displayName(treeRef.current?.people[id]), []);
   const remember = useCallback(
     (e: UndoEntry) => {
+      e.label ??= describe(e, nameOf);
       history.current = pushEntry(history.current, e);
       future.current = [];
       syncUndo();
     },
-    [syncUndo],
+    [syncUndo, nameOf],
   );
-  /** Our own change, remembered so it can be undone. */
+  const meRef = useRef(me);
+  meRef.current = me;
+  /** Set once `share` exists (it needs the live connection, which is set up further down). */
+  const shareRef = useRef<(op: Op) => void>(() => {});
+  /** Our own change, remembered so it can be undone. Anything it removed goes to the recycle bin. */
   const commitMine = useCallback(
-    (prev: Tree, next: Tree) => {
+    (prev: Tree, given: Tree) => {
+      let next = given;
+      const binned = binItemsFor(prev, next, meRef.current?.name);
+      if (binned.length) {
+        next = { ...next, bin: [...(next.bin ?? []), ...binned] };
+        shareRef.current({ type: 'bin', upsert: binned, remove: [] });
+      }
       const e = entryFor(prev, next);
       if (e) {
         e.merge = dragging.current ? 'drag' : typingIn();
@@ -207,6 +226,7 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
       }
       if (op.type === 'rels')
         return applyBoth((t) => ({ ...t, relationships: applyList(t.relationships, { upsert: op.upsert, remove: op.remove }) }));
+      if (op.type === 'bin') return applyBoth((t) => ({ ...t, bin: applyList(t.bin ?? [], { upsert: op.upsert, remove: op.remove }) }));
       if (op.type === 'bulk')
         return applyBoth((t) => {
           const people = { ...t.people };
@@ -226,6 +246,7 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
     ];
     if (d.relationships.upsert.length || d.relationships.remove.length) ops.push({ type: 'rels', ...d.relationships });
     if (d.templates.upsert.length || d.templates.remove.length) ops.push({ type: 'bulk', people: [], templates: treeRef.current!.templates ?? [] });
+    if (d.bin.upsert.length || d.bin.remove.length) ops.push({ type: 'bin', ...d.bin });
     return ops;
   }, []);
 
@@ -244,12 +265,14 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
         setOpenPersonId((o) => (o && next.people[o] ? o : null));
       }
       const u = unsent.current;
-      unsent.current = { people: new Set(), rels: new Set(), templates: false };
+      unsent.current = { people: new Set(), rels: new Set(), templates: false, bin: new Set() };
       const t = treeRef.current!;
       for (const id of u.people) sendOpRef.current(t.people[id] ? { type: 'person', person: t.people[id] } : { type: 'person-delete', id });
       if (u.rels.size)
         sendOpRef.current({ type: 'rels', upsert: t.relationships.filter((r) => u.rels.has(r.id)), remove: [...u.rels].filter((id) => !t.relationships.some((r) => r.id === id)) });
       if (u.templates) sendOpRef.current({ type: 'bulk', people: [], templates: t.templates ?? [] });
+      if (u.bin.size)
+        sendOpRef.current({ type: 'bin', upsert: (t.bin ?? []).filter((b) => u.bin.has(b.id)), remove: [...u.bin].filter((id) => !(t.bin ?? []).some((b) => b.id === id)) });
     },
     [cloud],
   );
@@ -272,10 +295,11 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
       else if (op.type === 'bulk') {
         op.people.forEach((p) => u.people.add(p.id));
         u.templates = true;
-      }
+      } else if (op.type === 'bin') [...op.upsert.map((b) => b.id), ...op.remove].forEach((id) => u.bin.add(id));
     },
     [sendOp, cloud],
   );
+  shareRef.current = share;
 
   // ---------- autosave ----------
   const saving = useRef(false);
@@ -462,30 +486,11 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
     flashTimer.current = setTimeout(() => setFlash(null), 1600);
   };
 
-  /** Undo (or redo) our last change, unless someone else has changed the same things since. */
-  const undoRedo = useCallback(
-    (dir: 'undo' | 'redo') => {
-      if (readOnly || !treeRef.current) return;
-      const fresh = (l: UndoEntry[]) => l.filter((e) => Date.now() - e.at < UNDO_MAX_AGE_MS);
-      history.current = fresh(history.current);
-      future.current = fresh(future.current);
-      const from = dir === 'undo' ? history : future;
-      const e = from.current[from.current.length - 1];
-      if (!e) return void syncUndo();
-      from.current = from.current.slice(0, -1);
-      const cur = treeRef.current;
-      if (!stillAsLeft(cur, dir === 'undo' ? e.after : e.before)) {
-        syncUndo();
-        void tellUser(
-          dir === 'undo' ? "That can't be undone" : "That can't be redone",
-          'Someone else has changed the same card or line since, so it has been left as they have it.',
-        );
-        return;
-      }
-      const next = restore(cur, dir === 'undo' ? e.before : e.after);
-      commit(next);
+  /** After an undo / redo: send the change to everyone, and let go of files nothing uses any more. */
+  const publishUndo = useCallback(
+    (cur: Tree, next: Tree) => {
       // files no longer used (an upload undone, a removal redone): deleted later, like any removal
-      const filesIn = (t: Tree) => new Set(Object.values(t.people).flatMap((p) => p.documents.flatMap(docFileIds)));
+      const filesIn = (t: Tree) => new Set([...Object.values(t.people).flatMap((p) => p.documents.flatMap(docFileIds)), ...binFileIds(t.bin)]);
       const still = filesIn(next);
       retireFileIds([...filesIn(cur)].filter((f) => !still.has(f)));
       const d = diffTrees(cur, next);
@@ -493,12 +498,44 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
       d.people.remove.forEach((id) => share({ type: 'person-delete', id }));
       if (d.relationships.upsert.length || d.relationships.remove.length) share({ type: 'rels', ...d.relationships });
       if (d.templates.upsert.length || d.templates.remove.length) share({ type: 'bulk', people: [], templates: next.templates ?? [] });
+      if (d.bin.upsert.length || d.bin.remove.length) share({ type: 'bin', ...d.bin });
+    },
+    [share],
+  );
+
+  /** Undo (or redo) our last change, unless someone else has changed the same things since. */
+  const undoRedo = useCallback(
+    (dir: 'undo' | 'redo', quiet = false): boolean => {
+      if (readOnly || !treeRef.current) return false;
+      const fresh = (l: UndoEntry[]) => l.filter((e) => Date.now() - e.at < UNDO_MAX_AGE_MS);
+      history.current = fresh(history.current);
+      future.current = fresh(future.current);
+      const from = dir === 'undo' ? history : future;
+      const e = from.current[from.current.length - 1];
+      if (!e) {
+        syncUndo();
+        return false;
+      }
+      from.current = from.current.slice(0, -1);
+      const cur = treeRef.current;
+      if (!stillAsLeft(cur, dir === 'undo' ? e.after : e.before)) {
+        syncUndo();
+        void tellUser(
+          dir === 'undo' ? "That can't be undone" : "That can't be redone",
+          `"${e.label ?? 'That change'}": someone else has changed the same card or line since, so it has been left as they have it.`,
+        );
+        return false;
+      }
+      const next = restore(cur, dir === 'undo' ? e.before : e.after);
+      commit(next);
+      publishUndo(cur, next);
       (dir === 'undo' ? future : history).current.push(e);
       syncUndo();
       setOpenPersonId((o) => (o && next.people[o] ? o : null));
-      showFlash(dir === 'undo' ? '↶ Undone' : '↷ Redone');
+      if (!quiet) showFlash(`${dir === 'undo' ? '↶ Undone' : '↷ Redone'}: ${e.label ?? ''}`.replace(/: $/, ''));
+      return true;
     },
-    [readOnly, commit, share, syncUndo],
+    [readOnly, commit, publishUndo, syncUndo],
   );
 
   // Ctrl+Z / ⌘Z undo, Ctrl+Shift+Z / Ctrl+Y redo. Inside a text box the browser's own text undo is used.
@@ -518,9 +555,84 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
     return () => window.removeEventListener('keydown', onKey);
   }, [undoRedo]);
 
+  /** History list: undo (or redo) the latest `n` steps, stopping at one that someone else's change blocks. */
+  const undoRedoMany = useCallback(
+    (dir: 'undo' | 'redo', n: number) => {
+      let done = 0;
+      while (done < n && undoRedo(dir, true)) done++;
+      if (done) showFlash(`${dir === 'undo' ? '↶ Undid' : '↷ Redid'} ${done} step${done === 1 ? '' : 's'}`);
+    },
+    [undoRedo],
+  );
+
+  /**
+   * History → "Undo only this": reverse just what one earlier step changed, keeping everything done since.
+   * It becomes a new step ("Undid only: …"), so it can be undone in turn; the original leaves the list.
+   */
+  const undoOneStep = useCallback(
+    (e: UndoEntry) => {
+      const cur = treeRef.current;
+      if (readOnly || !cur) return;
+      const r = undoOnly(cur, e, nameOf);
+      if ('problem' in r) return void tellUser(`"${e.label ?? 'That change'}" can't be undone on its own`, r.problem);
+      const next = r.tree;
+      const step = entryFor(cur, next);
+      history.current = history.current.filter((x) => x !== e);
+      if (!step) {
+        syncUndo();
+        return void tellUser('Nothing to undo', `"${e.label ?? 'That change'}" has already been undone.`);
+      }
+      step.label = `Undid only: ${e.label ?? 'a change'}`;
+      remember(step);
+      commit(next);
+      publishUndo(cur, next);
+      setOpenPersonId((o) => (o && next.people[o] ? o : null));
+      showFlash(`↶ Undid only: ${e.label ?? 'a change'}`);
+    },
+    [readOnly, nameOf, syncUndo, remember, commit, publishUndo],
+  );
+
+  // ---------- recycle bin ----------
+  const [binOpen, setBinOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  /** Put something back where it was (an ordinary change: shared, saved, and can be undone). */
+  const restoreBinItem = useCallback(
+    (id: string) => {
+      const cur = treeRef.current;
+      const item = cur?.bin?.find((b) => b.id === id);
+      if (readOnly || !cur || !item) return;
+      const r = restoreFromBin(cur, item);
+      if ('problem' in r) return void tellUser(`"${item.label}" can't be put back yet`, r.problem);
+      const next = r.tree;
+      commitMine(cur, next);
+      const d = diffTrees(cur, next);
+      d.people.upsert.forEach((person) => share({ type: 'person', person }));
+      if (d.relationships.upsert.length) share({ type: 'rels', ...d.relationships });
+      if (d.templates.upsert.length) share({ type: 'bulk', people: [], templates: next.templates ?? [] });
+      share({ type: 'bin', upsert: [], remove: [id] });
+      showFlash(`Put back: ${item.label}`);
+    },
+    [readOnly, commitMine, share],
+  );
+  /** Take things out of the bin for good; their files are deleted later, if nothing else uses them. */
+  const deleteForever = useCallback(
+    (ids: string[]) => {
+      const cur = treeRef.current;
+      if (readOnly || !cur || !ids.length) return;
+      const gone = (cur.bin ?? []).filter((b) => ids.includes(b.id));
+      commitMine(cur, { ...cur, bin: (cur.bin ?? []).filter((b) => !ids.includes(b.id)) });
+      share({ type: 'bin', upsert: [], remove: ids });
+      retireFileIds(binFileIds(gone));
+    },
+    [readOnly, commitMine, share],
+  );
+
   // files removed by our changes are deleted for good once they can no longer be undone (and nothing uses them)
   useEffect(() => {
-    const used = (id: string) => Object.values(treeRef.current?.people ?? {}).some((p) => p.documents.some((d) => d.fileId === id || d.thumbId === id));
+    // in use: on a card, or kept for something in the recycle bin
+    const used = (id: string) =>
+      Object.values(treeRef.current?.people ?? {}).some((p) => p.documents.some((d) => d.fileId === id || d.thumbId === id)) ||
+      binFileIds(treeRef.current?.bin).includes(id);
     const run = () => treeRef.current && void flushRetiredFiles(used, UNDO_MAX_AGE_MS + 5 * 60 * 1000);
     const first = setTimeout(run, 20_000);
     const t = setInterval(run, 5 * 60 * 1000);
@@ -920,6 +1032,17 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
                 { icon: '📋', label: 'Templates & backups', hint: 'Section templates; restore a backup', onClick: () => setTemplatesOpen(true) },
                 { icon: '⬇', label: 'Export', hint: 'Download everything as one JSON file', onClick: doExport },
                 { icon: '⬆', label: 'Import', hint: 'Replace the tree with an export / backup file', onClick: () => importInput.current?.click() },
+                ...(readOnly
+                  ? []
+                  : [
+                      { icon: '🕘', label: 'History', hint: 'Your recent changes: undo or redo back to any of them', onClick: () => setHistoryOpen(true) },
+                      {
+                        icon: '♻️',
+                        label: 'Recycle bin',
+                        hint: `Put back removed cards, sections, fields, files…${ctx.tree.bin?.length ? ` (${ctx.tree.bin.length})` : ''}`,
+                        onClick: () => setBinOpen(true),
+                      },
+                    ]),
               ]}
             />
             <input ref={importInput} type="file" accept="application/json,.json" hidden onChange={(e) => doImport(e.target.files?.[0])} />
@@ -1001,6 +1124,25 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
       <ConfirmHost />
       {templatesOpen && <TemplatesDialog onClose={() => setTemplatesOpen(false)} />}
       {tutorialOpen && <TutorialDialog onClose={() => setTutorialOpen(false)} />}
+      {binOpen && (
+        <RecycleBinDialog
+          bin={ctx.tree.bin ?? []}
+          onRestore={restoreBinItem}
+          onDeleteForever={deleteForever}
+          onClose={() => setBinOpen(false)}
+        />
+      )}
+      {historyOpen && (
+        <HistoryDialog
+          past={undoable.past.filter((e) => Date.now() - e.at < UNDO_MAX_AGE_MS)}
+          future={undoable.future.filter((e) => Date.now() - e.at < UNDO_MAX_AGE_MS)}
+          onUndo={(n) => undoRedoMany('undo', n)}
+          onRedo={(n) => undoRedoMany('redo', n)}
+          onUndoOnly={undoOneStep}
+          details={(e) => changeDetails(e, nameOf)}
+          onClose={() => setHistoryOpen(false)}
+        />
+      )}
       {editingProfile && (
         <ProfileDialog
           me={me}

@@ -273,7 +273,7 @@ export function DetailPanel({ personId, onClose }: { personId: string; onClose: 
               onClick={async () =>
                 (await confirmAction({
                   title: `Are you sure you want to delete ${displayName(p)}?`,
-                  message: 'Their card, documents and all their relationship lines will be removed. This can\'t be undone.',
+                  message: 'Their card, documents and all their relationship lines will be removed. You can put them back from Advanced → Recycle bin for 30 days.',
                   confirmLabel: 'Delete person',
                 })) && deletePerson(personId)
               }
@@ -418,6 +418,8 @@ function FamilySection({ person }: { person: Person }) {
 
 type Up = (fn: (p: Person) => void) => void;
 
+const BIN_NOTE = 'You can put it back from Advanced → Recycle bin for 30 days.';
+
 function JobsSection({ person, up }: { person: Person; up: Up }) {
   return (
     <details className="section">
@@ -441,7 +443,7 @@ function JobsSection({ person, up }: { person: Person; up: Up }) {
           <button
             className="link danger"
             onClick={async () =>
-              (await confirmAction({ title: `Are you sure you want to remove the job "${j.title || 'Untitled job'}"?` })) &&
+              (await confirmAction({ title: `Are you sure you want to remove the job "${j.title || 'Untitled job'}"?`, message: BIN_NOTE })) &&
               up((x) => void x.jobs.splice(x.jobs.findIndex((y) => y.id === j.id), 1))
             }
           >
@@ -795,8 +797,7 @@ function DocRow({
       message:
         emptied +
         (alsoOn.length ? `It's also on ${alsoOn.map((a) => `${a.name}'s card`).join(', ')}, and will be removed there too. ` : '') +
-        (doc.fileId ? 'The file will be deleted. ' : '') +
-        "This can't be undone.",
+        BIN_NOTE,
     });
     if (!ok) return;
     if (alsoOn.length)
@@ -1114,7 +1115,7 @@ function CustomSectionView({
     (isDraft ||
       (await confirmAction({
         title: `Are you sure you want to remove the section "${s.title || 'Untitled section'}"?`,
-        message: `${[s.text.trim() && 'Its text', fields.length && `${fields.length} field${fields.length === 1 ? '' : 's'}`].filter(Boolean).join(' and ') || 'It'} will be removed from this card. Documents stay under Documents.`,
+        message: `${[s.text.trim() && 'Its text', fields.length && `${fields.length} field${fields.length === 1 ? '' : 's'}`].filter(Boolean).join(' and ') || 'It'} will be removed from this card. Documents stay under Documents. ${BIN_NOTE}`,
         confirmLabel: 'Remove section',
       }))) &&
     up((x) => {
@@ -1317,7 +1318,7 @@ function FieldView({
               onClick={async () =>
                 (await confirmAction({
                   title: `Are you sure you want to remove the field "${f.label || 'Untitled field'}"?`,
-                  message: fieldInUse(f) ? "What's entered in it will be removed from this card." : undefined,
+                  message: `${fieldInUse(f) ? "What's entered in it will be removed from this card. " : ''}${BIN_NOTE}`,
                   confirmLabel: 'Remove field',
                 })) && remove()
               }
