@@ -615,3 +615,30 @@ button.link.read-person { min-height: 0; line-height: inherit; text-align: left;
 .undo-redo button:disabled { opacity: 0.35; cursor: default; }
 .react-flow__panel.undo-flash { background: #3b2f24; color: #fff; padding: 6px 14px; border-radius: 16px; font-size: 14px; box-shadow: 0 2px 8px rgba(0,0,0,0.2); margin-bottom: 24px; }
 .view-only-note { margin: 10px 16px 0; }
+
+/* ---------- recycle bin & history (Advanced menu) ---------- */
+.modal.recycle-bin, .modal.history-dialog { width: 620px; display: flex; flex-direction: column; max-height: calc(100dvh - 32px); }
+.bin-filters { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+.bin-filters button { border-radius: 14px; padding: 4px 12px; font-size: 13px; }
+.bin-filters button.on { background: var(--accent); border-color: var(--accent); color: white; }
+.bin-filters button.on .count { color: inherit; }
+.bin-list, .history-list { list-style: none; margin: 0; padding: 0; overflow-y: auto; min-height: 0; flex: 1; border-top: 1px solid var(--line); }
+.bin-list li, .history-list li { display: flex; align-items: center; gap: 10px; padding: 9px 2px; border-bottom: 1px solid var(--line); }
+.bin-icon { width: 40px; height: 40px; display: grid; place-items: center; font-size: 22px; background: #faf6ee; border-radius: 8px; flex: none; }
+.bin-thumb { width: 40px; height: 40px; object-fit: cover; border-radius: 8px; flex: none; }
+.bin-what, .history-what { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.bin-actions { display: flex; gap: 6px; align-items: center; flex: none; }
+.danger-link { border: none; background: none; padding: 4px 6px; opacity: 0.6; }
+.danger-link:hover { opacity: 1; background: #fdecea; }
+.bin-empty { padding: 24px 0; text-align: center; }
+.history-list li button { flex: none; font-size: 13px; }
+.history-list li.undone { color: var(--muted); }
+.history-time { flex: none; width: 86px; white-space: nowrap; font-variant-numeric: tabular-nums; font-size: 13px; color: var(--muted); }
+.history-order { display: flex; gap: 10px; padding: 0 2px 4px; }
+.history-order span:first-child { width: 86px; flex: none; }
+.bin-order { padding: 0 2px 4px; }
+@media (max-width: 640px) {
+  .modal.recycle-bin, .modal.history-dialog { width: 100%; }
+  .bin-list li { flex-wrap: wrap; }
+  .bin-actions { margin-left: 50px; }
+}

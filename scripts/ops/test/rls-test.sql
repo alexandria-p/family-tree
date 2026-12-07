@@ -90,6 +90,21 @@ select pg_temp.expect(pg_temp.fails($$select * from public.orphan_files$$), 'sig
 select pg_temp.expect(pg_temp.fails($$select * from public.heartbeat$$), 'signed-in users cannot read the heartbeat table');
 select pg_temp.expect(pg_temp.fails($$insert into public.profiles (id, name) values ('00000000-0000-0000-0000-00000000000a','Spoof')$$), 'cannot write someone else''s profile');
 
+-- Recycle bin (0006): members see it, editors add / restore / delete forever, viewers and outsiders can't
+select pg_temp.act_as('00000000-0000-0000-0000-00000000000b');
+insert into public.bin_items (tree_id, id, data) values ('11111111-1111-1111-1111-111111111111', 'b1', '{"kind":"section"}');
+select pg_temp.expect((select count(*) from public.bin_items) = 1, 'editor puts something in the recycle bin');
+select pg_temp.act_as('00000000-0000-0000-0000-00000000000c');
+select pg_temp.expect((select count(*) from public.bin_items) = 1, 'viewer sees the recycle bin');
+select pg_temp.expect(pg_temp.fails($$insert into public.bin_items (tree_id, id, data) values ('11111111-1111-1111-1111-111111111111', 'v1', '{}')$$), 'viewer cannot add to the recycle bin');
+delete from public.bin_items;
+select pg_temp.expect((select count(*) from public.bin_items) = 1, 'viewer cannot empty the recycle bin');
+select pg_temp.act_as('00000000-0000-0000-0000-00000000000d');
+select pg_temp.expect((select count(*) from public.bin_items) = 0, 'outsider sees nothing in the recycle bin');
+select pg_temp.act_as('00000000-0000-0000-0000-00000000000b');
+delete from public.bin_items where id = 'b1';
+select pg_temp.expect((select count(*) from public.bin_items) = 0, 'editor restores / deletes from the recycle bin');
+
 -- Nobody signed in can change the database's structure, not even an owner or editor
 select pg_temp.act_as('00000000-0000-0000-0000-00000000000a');
 select pg_temp.expect(pg_temp.fails($$create table public.mine (id int)$$), 'signed-in users cannot add tables');
@@ -106,6 +121,7 @@ select pg_temp.expect(pg_temp.fails($$drop function public.is_tree_member$$), 's
 reset role; set role anon; select set_config('request.jwt.claim.sub', '', false);
 select pg_temp.expect(pg_temp.fails($$select * from public.people$$), 'signed-out users cannot read people');
 select pg_temp.expect(pg_temp.fails($$select * from public.trees$$), 'signed-out users cannot read trees');
+select pg_temp.expect(pg_temp.fails($$select * from public.bin_items$$), 'signed-out users cannot read the recycle bin');
 
 -- Live updates: only members can use the tree's private channel "tree:<id>" (0002_realtime.sql).
 -- Realtime authorises a join by running a select / insert with realtime.topic() set to the channel name.

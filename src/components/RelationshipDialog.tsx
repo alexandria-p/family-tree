@@ -92,7 +92,7 @@ export function RelationshipDialog({ state, onClose }: { state: RelDialogState; 
 
   const remove = async () => {
     if (!existing) return;
-    if (!(await confirmAction({ title: 'Are you sure you want to delete this relationship?', message: 'The line between these cards will be removed.', confirmLabel: 'Delete relationship' })))
+    if (!(await confirmAction({ title: 'Are you sure you want to delete this relationship?', message: 'The line between these cards will be removed. You can put it back from Advanced → Recycle bin for 30 days.', confirmLabel: 'Delete relationship' })))
       return;
     updateRelationships((rels) => rels.filter((r) => r.id !== existing.id));
     onClose();

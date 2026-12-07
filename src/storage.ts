@@ -1,6 +1,7 @@
 import { createStore, del, entries, get, set } from 'idb-keyval';
 import { useEffect, useState } from 'react';
 import type { Tree } from './types';
+import { binFileIds } from './bin';
 
 /**
  * Storage backend. The live site uses the shared tree in Supabase (src/cloud.ts): the tree is loaded and
@@ -175,14 +176,12 @@ const blobToDataUrl = (b: Blob) =>
 /** `from`: where to read files (default: the current backend). */
 export async function exportTree(tree: Tree, from: Pick<StorageAdapter, 'getFile'> = storage): Promise<Blob> {
   const files: Record<string, string> = {};
-  for (const p of Object.values(tree.people)) {
-    for (const d of p.documents) {
-      for (const id of [d.fileId, d.thumbId]) {
-        if (!id || files[id]) continue;
-        const blob = await from.getFile(id);
-        if (blob) files[id] = await blobToDataUrl(blob);
-      }
-    }
+  // every file on a card, and those kept for things in the recycle bin
+  const ids = [...Object.values(tree.people).flatMap((p) => p.documents.flatMap((d) => [d.fileId, d.thumbId])), ...binFileIds(tree.bin)];
+  for (const id of ids) {
+    if (!id || files[id]) continue;
+    const blob = await from.getFile(id);
+    if (blob) files[id] = await blobToDataUrl(blob);
   }
   const data: ExportFile = { format: 'family-tree-export', exportedAt: new Date().toISOString(), tree, files };
   return new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });

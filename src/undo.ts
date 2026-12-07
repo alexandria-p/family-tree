@@ -1,5 +1,6 @@
 import { diffTrees } from './cloud';
-import type { Person, Relationship, SectionTemplate, Tree } from './types';
+import { displayName } from './model';
+import type { BinItem, Person, Relationship, SectionTemplate, Tree } from './types';
 
 /**
  * Undo / redo of this person's own changes. Each entry holds, for every card, line and template a change
@@ -10,6 +11,8 @@ interface Snap {
   people: Record<string, Person | null>;
   rels: Record<string, Relationship | null>;
   templates: Record<string, SectionTemplate | null>;
+  /** Recycle bin items (a removal puts one in; undoing it takes it out again). */
+  bin: Record<string, BinItem | null>;
 }
 export interface UndoEntry {
   before: Snap;
@@ -18,6 +21,8 @@ export interface UndoEntry {
   keys: string;
   /** Set for continuous changes (typing in one box, one drag): consecutive ones with the same value are one step. */
   merge?: string;
+  /** What the step did, for the history list ("Removed section \"Army\" from Edith Smith"). */
+  label?: string;
 }
 
 /** Steps kept. */
@@ -37,16 +42,19 @@ export function entryFor(prev: Tree, next: Tree): UndoEntry | null {
   const people = [...d.people.upsert.map((p) => p.id), ...d.people.remove];
   const rels = [...d.relationships.upsert.map((r) => r.id), ...d.relationships.remove];
   const templates = [...d.templates.upsert.map((t) => t.id), ...d.templates.remove];
-  if (!people.length && !rels.length && !templates.length) return null;
+  const bin = [...d.bin.upsert.map((b) => b.id), ...d.bin.remove];
+  if (!people.length && !rels.length && !templates.length && !bin.length) return null;
   const snap = (t: Tree): Snap => ({
     people: Object.fromEntries(people.map((id) => [id, t.people[id] ?? null])),
     rels: Object.fromEntries(rels.map((id) => [id, byId(t.relationships, id)])),
     templates: Object.fromEntries(templates.map((id) => [id, byId(t.templates, id)])),
+    bin: Object.fromEntries(bin.map((id) => [id, byId(t.bin, id)])),
   });
   return {
     before: snap(prev),
     after: snap(next),
     at: Date.now(),
+    // bin items are new each time, so they're left out: typing that empties then refills… is still one box
     keys: [people.sort().join(','), rels.sort().join(','), templates.sort().join(',')].join('|'),
   };
 }
@@ -55,7 +63,7 @@ export function entryFor(prev: Tree, next: Tree): UndoEntry | null {
 export function pushEntry(history: UndoEntry[], e: UndoEntry): UndoEntry[] {
   const last = history[history.length - 1];
   if (last && e.merge && last.merge === e.merge && last.keys === e.keys && e.at - last.at < MERGE_MS) {
-    return [...history.slice(0, -1), { ...last, after: e.after, at: e.at }];
+    return [...history.slice(0, -1), { ...mergeEntries(last, e), merge: e.merge, label: e.label ?? last.label }];
   }
   return [...history, e].slice(-UNDO_LIMIT);
 }
@@ -67,6 +75,7 @@ export function mergeEntries(a: UndoEntry, b: UndoEntry): UndoEntry {
     people: merge(x.people, y.people, keepFirst),
     rels: merge(x.rels, y.rels, keepFirst),
     templates: merge(x.templates, y.templates, keepFirst),
+    bin: merge(x.bin ?? {}, y.bin ?? {}, keepFirst),
   });
   // "before" is the earliest state of each thing, "after" the latest
   const before = side(a.before, b.before, true);
@@ -82,7 +91,8 @@ export function stillAsLeft(t: Tree, s: Snap): boolean {
   return (
     Object.entries(s.people).every(([id, p]) => same(t.people[id], p)) &&
     Object.entries(s.rels).every(([id, r]) => same(byId(t.relationships, id), r)) &&
-    Object.entries(s.templates).every(([id, x]) => same(byId(t.templates, id), x))
+    Object.entries(s.templates).every(([id, x]) => same(byId(t.templates, id), x)) &&
+    Object.entries(s.bin ?? {}).every(([id, x]) => same(byId(t.bin, id), x))
   );
 }
 
@@ -103,7 +113,13 @@ export function restore(t: Tree, s: Snap): Tree {
     }
     return out;
   };
-  return { ...t, people, relationships: setList(t.relationships, s.rels), templates: setList(t.templates ?? [], s.templates) };
+  return {
+    ...t,
+    people,
+    relationships: setList(t.relationships, s.rels),
+    templates: setList(t.templates ?? [], s.templates),
+    bin: setList(t.bin ?? [], s.bin ?? {}),
+  };
 }
 
 const boxIds = new WeakMap<Element, string>();
@@ -114,4 +130,82 @@ export function typingIn(): string | undefined {
   if (!el || !(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) return undefined;
   if (!boxIds.has(el)) boxIds.set(el, `box${++nextBox}`);
   return boxIds.get(el);
+}
+
+// ---------- labels for the history list ----------
+
+const q = (s: string | undefined) => (s?.trim() ? `"${s.trim()}"` : '');
+const added = <T extends { id: string }>(a: T[] | undefined, b: T[] | undefined) => (b ?? []).filter((x) => !(a ?? []).some((y) => y.id === x.id));
+const more = (n: number) => (n > 1 ? ` and ${n - 1} more` : '');
+
+/** A short description of what a step did. `nameOf` names a card that isn't part of the step (for lines). */
+export function describe(e: UndoEntry, nameOf: (id: string) => string): string {
+  const { before: b, after: a } = e;
+  const binIn = Object.keys(a.bin ?? {}).filter((id) => a.bin[id] && !b.bin?.[id]);
+  const binOut = Object.keys(b.bin ?? {}).filter((id) => b.bin[id] && !a.bin?.[id]);
+  const treeChanged = Object.keys(a.people).length + Object.keys(a.rels).length + Object.keys(a.templates).length > 0;
+  if (binIn.length) {
+    const first = a.bin[binIn[0]]!;
+    return `Removed ${first.label.replace(/^\w/, (c) => c.toLowerCase())}${first.from ? ` from ${first.from}` : ''}${more(binIn.length)}`;
+  }
+  if (binOut.length) {
+    const first = b.bin[binOut[0]]!;
+    const what = `${first.label.replace(/^\w/, (c) => c.toLowerCase())}${more(binOut.length)}`;
+    return treeChanged ? `Put back ${what} from the recycle bin` : `Deleted ${what} for good`;
+  }
+
+  const pIds = Object.keys(a.people);
+  const newCards = pIds.filter((id) => a.people[id] && !b.people[id]);
+  if (newCards.length) return newCards.length === 1 ? `Added card ${displayName(a.people[newCards[0]]!)}` : `Added ${newCards.length} cards`;
+  const changed = pIds.filter((id) => a.people[id] && b.people[id]);
+  const onlyMoved = changed.length > 0 && changed.every((id) => {
+    const { position: _x, ...p0 } = b.people[id]!;
+    const { position: _y, ...p1 } = a.people[id]!;
+    void _x;
+    void _y;
+    return same(p0, p1);
+  });
+  if (onlyMoved) return changed.length === 1 ? `Moved ${displayName(a.people[changed[0]]!)}` : `Moved ${changed.length} cards`;
+
+  const rIds = Object.keys(a.rels);
+  const newRels = rIds.filter((id) => a.rels[id] && !b.rels[id]).map((id) => a.rels[id]!);
+  if (newRels.length) {
+    const r = newRels[0];
+    const [x, y] = r.kind === 'parent' ? [r.parentId, r.childId] : [r.aId, r.bId];
+    return `Connected ${nameOf(x)} and ${nameOf(y)}${more(newRels.length)}`;
+  }
+  if (changed.length === 1) {
+    const p0 = b.people[changed[0]]!;
+    const p1 = a.people[changed[0]]!;
+    const who = displayName(p1);
+    const sec = added(p0.sections, p1.sections)[0];
+    if (sec) return `Added section ${q(sec.title) || ''} to ${who}`.replace('  ', ' ');
+    const doc = added(p0.documents, p1.documents)[0];
+    if (doc) return `Added ${q(doc.name || doc.fileName) || 'a document'} to ${who}`;
+    if (added(p0.jobs, p1.jobs).length) return `Added a job to ${who}`;
+    const field = p1.sections.find((s) => added(p0.sections.find((x) => x.id === s.id)?.fields, s.fields).length);
+    if (field) return `Added a field to ${q(field.title) || 'a section'} on ${who}`;
+    const edited = p1.sections.find((s) => !same(s, p0.sections.find((x) => x.id === s.id)));
+    if (edited) return `Edited ${q(edited.title) || 'a section'} on ${who}`;
+    if (!same(p0.documents, p1.documents)) return `Edited a document on ${who}`;
+    if (!same(p0.jobs, p1.jobs)) return `Edited a job on ${who}`;
+    return `Edited ${who}'s details`;
+  }
+  if (changed.length > 1) return `Changed ${changed.length} cards`;
+  if (rIds.length) {
+    const moved = rIds.every((id) => {
+      const { route: _x, ...r0 } = b.rels[id] ?? ({} as Relationship);
+      const { route: _y, ...r1 } = a.rels[id] ?? ({} as Relationship);
+      void _x;
+      void _y;
+      return same(r0, r1);
+    });
+    return moved ? 'Moved a line' : 'Edited a connection';
+  }
+  const tIds = Object.keys(a.templates);
+  if (tIds.length) {
+    const t = a.templates[tIds[0]] ?? b.templates[tIds[0]];
+    return `${b.templates[tIds[0]] ? 'Changed' : 'Saved'} template ${q(t?.title)}`.trim();
+  }
+  return 'Change';
 }

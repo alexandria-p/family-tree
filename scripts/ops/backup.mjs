@@ -2,7 +2,7 @@
 /**
  * Nightly backup (run by .github/workflows/backup.yml).
  *
- * 1. Reads every tree from Supabase (people, relationships, templates, members, profiles) and downloads
+ * 1. Reads every tree from Supabase (people, relationships, templates, recycle bin, members, profiles) and downloads
  *    every file from the private bucket.
  * 2. Builds one JSON file. Each tree inside it is in the app's own Export format, so it can be restored
  *    with the app's Import (see scripts/ops/backup-extract.mjs).
@@ -13,7 +13,7 @@
  *    GitHub artifact.
  *    BACKUP_KIND=pre-deploy (run by deploy.yml before the site is updated) saves to the `pre-deploy`
  *    sub-folder instead, named with the time and commit, and keeps the newest 30 there.
- * 5. Nightly only: deletes files no card uses any more (removed or replaced documents, undone uploads).
+ * 5. Nightly only: deletes recycle bin items older than 30 days, then files nothing uses any more (removed or replaced documents, undone uploads).
  *    A file is only deleted once it has been unused for two nightly backups in a row (so it is in at least
  *    one backup) — the first night it is noted in the orphan_files table. It never deletes more than half
  *    of a tree's files in one night, and nothing from a tree with no people (that would look like an accident).
@@ -52,10 +52,11 @@ function strings(v, into = new Set()) {
 
 for (const t of trees) {
   const q = `tree_id=eq.${t.id}`;
-  const [people, rels, tpls, members] = await Promise.all([
+  const [people, rels, tpls, bin, members] = await Promise.all([
     db.rows('people', q),
     db.rows('relationships', q),
     db.rows('section_templates', q),
+    db.rows('bin_items', q),
     db.rows('tree_members', q),
   ]);
   const files = {};
@@ -70,7 +71,7 @@ for (const t of trees) {
       console.warn(`could not download a file (${e.message.slice(0, 120)})`);
     }
   }
-  fileUse.push({ tree: t.id, people: people.length, files: Object.keys(files), used: strings([people, rels, tpls].map((rows) => rows.map((r) => r.data))) });
+  fileUse.push({ tree: t.id, people: people.length, files: Object.keys(files), used: strings([people, rels, tpls, bin].map((rows) => rows.map((r) => r.data))) });
   totals.people += people.length;
   totals.relationships += rels.length;
   totals.templates += tpls.length;
@@ -88,6 +89,7 @@ for (const t of trees) {
         people: Object.fromEntries(people.map((p) => [p.id, p.data])),
         relationships: rels.map((r) => r.data),
         templates: tpls.map((x) => x.data),
+        bin: bin.map((x) => x.data),
       },
       files,
     },
@@ -125,9 +127,32 @@ if (dbx) {
 output('destination', destination);
 output('file', name);
 
-// ---- 5. unused files (nightly only, and only now that this backup is safely saved)
-const ORPHAN_MIN_AGE = 20 * 3600 * 1000; // seen unused on an earlier night (backups run ~24 h apart)
+// ---- 5a. recycle bin: items removed over BIN_DAYS ago are deleted for good (nightly only, after the backup)
+const BIN_DAYS = 30; // as src/bin.ts
 const cleanup = { noted: 0, deleted: 0, deletedBytes: 0, skipped: [] };
+const binPurged = { n: 0 };
+if (!preDeploy) {
+  try {
+    const cutoff = new Date(started - BIN_DAYS * 24 * 3600 * 1000).toISOString();
+    for (const t of out.trees) {
+      const old = (t.export.tree.bin ?? []).filter((b) => b.deletedAt && b.deletedAt < cutoff).map((b) => b.id);
+      for (let i = 0; i < old.length; i += 50) {
+        const list = old.slice(i, i + 50).map((id) => `"${id.replace(/"/g, '')}"`).join(',');
+        await db.deleteRows('bin_items', `tree_id=eq.${t.id}&id=in.(${encodeURIComponent(list)})`);
+      }
+      binPurged.n += old.length;
+      // their files are no longer kept for them (the clean-up below deletes them on a later night if nothing uses them)
+      const fu = fileUse.find((u) => u.tree === t.id);
+      if (fu && old.length) fu.used = strings([Object.values(t.export.tree.people), t.export.tree.relationships, t.export.tree.templates, t.export.tree.bin.filter((b) => !old.includes(b.id))]);
+    }
+  } catch (e) {
+    cleanup.skipped.push(`Emptying old recycle bin items failed: ${e.message.slice(0, 200)}`);
+    process.exitCode = 1;
+  }
+}
+
+// ---- 5b. unused files (nightly only, and only now that this backup is safely saved)
+const ORPHAN_MIN_AGE = 20 * 3600 * 1000; // seen unused on an earlier night (backups run ~24 h apart)
 if (!preDeploy) {
   try {
     const known = new Map((await db.rows('orphan_files')).map((r) => [r.path, new Date(r.first_seen)]));
@@ -194,6 +219,7 @@ summary(
     `| Backup size | ${mb(body.length)}${recipient ? ' (encrypted)' : ''} |`,
     pruned.length ? `| Old backups removed | ${pruned.length} |` : '',
     cleanup.deleted ? `| Unused files deleted | ${cleanup.deleted} (${mb(cleanup.deletedBytes)}) — they are in earlier backups |` : '',
+    binPurged.n ? `| Recycle bin items over ${BIN_DAYS} days old deleted | ${binPurged.n} (they are in this backup) |` : '',
     cleanup.noted ? `| Unused files noticed | ${cleanup.noted} (deleted tomorrow night if still unused) |` : '',
     ...cleanup.skipped.map((m) => `| ⚠️ | ${m} |`),
   ]
