@@ -95,7 +95,7 @@ for (const t of trees) {
     // The chat and card comments (not part of the tree itself, so not in the Import file below)
     chat: chat.map((m) => ({ id: m.id, authorId: m.author_id, createdAt: m.created_at, ...m.data })),
     // what each person had read (for the unread counts)
-    chatReads: chatReads.map((r) => ({ userId: r.user_id, lastReadAt: r.last_read_at, seen: r.seen ?? [] })),
+    chatReads: chatReads.map((r) => ({ userId: r.user_id, lastReadAt: r.last_read_at, chatReadAt: r.chat_read_at ?? null, seen: r.seen ?? [] })),
     // Same shape as the app's Export file (src/storage.ts exportTree) → restorable with Import.
     export: {
       format: 'family-tree-export',
