@@ -9,7 +9,8 @@ import type { CustomSection, FieldType, SectionField, SectionTemplate, TemplateF
  * - "Update template" replaces the template with the section's current title/fields, then either
  *   only affects sections added from now on ('new') or also syncs every other linked section ('all').
  * - Syncing ('all'): renamed titles/labels are renamed everywhere, new fields are added, removed fields
- *   are removed only where they are empty (a filled-in field stays on that card, unlinked).
+ *   are removed only where they are empty (a filled-in field stays on that card, unlinked), and fields are
+ *   put in the template's order (a card's own extra fields stay where they are).
  */
 
 export type ApplyMode = 'all' | 'new';
@@ -93,7 +94,8 @@ const sameFamily = (a: FieldType, b: FieldType) =>
 export function syncSection(s: CustomSection, tpl: SectionTemplate) {
   s.title = tpl.title;
   const fields = s.fields ?? [];
-  const byTpl = new Map(fields.filter((f) => f.templateFieldId).map((f) => [f.templateFieldId!, f]));
+  const byTpl = new Map<string, SectionField>();
+  for (const f of fields) if (f.templateFieldId && !byTpl.has(f.templateFieldId)) byTpl.set(f.templateFieldId, f); // the first, if copied
   const linked: SectionField[] = tpl.fields.map((tf) => {
     const f = byTpl.get(tf.id);
     if (!f) return { id: uid(), label: tf.label, type: tf.type, templateFieldId: tf.id };
@@ -102,15 +104,25 @@ export function syncSection(s: CustomSection, tpl: SectionTemplate) {
     if (!fieldInUse(f) || sameFamily(f.type, tf.type)) f.type = tf.type;
     return f;
   });
+  // Fields keep their place among this card's own fields: the template's fields fill the places its fields
+  // had here, in the template's order (so a reorder applies), and new ones follow the last of them.
   const keep = new Set(tpl.fields.map((x) => x.id));
-  const extras = fields.filter((f) => {
-    if (!f.templateFieldId) return true; // this card's own fields
-    if (keep.has(f.templateFieldId)) return false; // already placed above
-    if (!fieldInUse(f)) return false; // removed from the template and empty here → remove
-    delete f.templateFieldId; // removed from the template but filled in here → keep as this card's own field
-    return true;
-  });
-  s.fields = [...linked, ...extras];
+  const queue = [...linked];
+  const out: SectionField[] = [];
+  let lastSlot = -1;
+  for (const f of fields) {
+    if (f.templateFieldId && keep.has(f.templateFieldId) && byTpl.get(f.templateFieldId) !== f) delete f.templateFieldId; // a second copy → this card's own
+    if (f.templateFieldId && keep.has(f.templateFieldId)) {
+      out.push(queue.shift()!);
+      lastSlot = out.length;
+    } else if (!f.templateFieldId) out.push(f); // this card's own field
+    else if (fieldInUse(f)) {
+      delete f.templateFieldId; // removed from the template but filled in here → keep as this card's own field
+      out.push(f);
+    } // removed from the template and empty here → removed
+  }
+  out.splice(lastSlot < 0 ? 0 : lastSlot, 0, ...queue);
+  s.fields = out;
 }
 
 export interface TemplateDiff {
@@ -119,6 +131,10 @@ export interface TemplateDiff {
   removed: { label: string; keptOn: number }[];
   renamed: [string, string][];
   retyped: string[];
+  /** The fields kept from before are in a different order. */
+  reordered: boolean;
+  /** Field labels in the new order. */
+  order: string[];
 }
 
 /** What changes between a template and a proposed new version (for the update dialog). */
@@ -137,10 +153,13 @@ export function diffTemplate(t: Tree, prev: SectionTemplate, next: SectionTempla
       })),
     renamed: next.fields.filter((f) => old.has(f.id) && old.get(f.id)!.label !== f.label).map((f) => [old.get(f.id)!.label, f.label]),
     retyped: next.fields.filter((f) => old.has(f.id) && old.get(f.id)!.type !== f.type).map((f) => f.label),
+    reordered:
+      prev.fields.filter((f) => nw.has(f.id)).map((f) => f.id).join() !== next.fields.filter((f) => old.has(f.id)).map((f) => f.id).join(),
+    order: next.fields.map((f) => f.label || 'Untitled field'),
   };
 }
 
-export const isEmptyDiff = (d: TemplateDiff) => !d.title && !d.added.length && !d.removed.length && !d.renamed.length && !d.retyped.length;
+export const isEmptyDiff = (d: TemplateDiff) => !d.title && !d.added.length && !d.removed.length && !d.renamed.length && !d.retyped.length && !d.reordered;
 
 /** Remove a template; sections made from it keep their fields and just stop being linked. */
 export function deleteTemplate(t: Tree, id: string) {
