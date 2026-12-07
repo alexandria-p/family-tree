@@ -55,6 +55,7 @@ import { RecycleBinDialog } from './components/RecycleBinDialog';
 import { HistoryDialog } from './components/HistoryDialog';
 import { TemplatesDialog } from './components/TemplatesDialog';
 import { ConfirmHost } from './components/ConfirmDialog';
+import { WizardHat } from './components/WizardHat';
 import { AdvancedMenu } from './components/AdvancedMenu';
 import { TUTORIAL_SEEN_KEY } from './tutorial';
 import { Avatar, PeerCursors } from './components/Presence';
@@ -1048,7 +1049,7 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
             <input ref={importInput} type="file" accept="application/json,.json" hidden onChange={(e) => doImport(e.target.files?.[0])} />
             <span className="sep" />
             <button onClick={() => setTutorialOpen(true)} title="View tutorial">
-              ❔ <span className="label">View tutorial</span>
+              <WizardHat /> <span className="label">View tutorial</span>
             </button>
             <span className="sep" />
             <SaveIndicator save={save} onSave={saveNow} readOnly={readOnly} />

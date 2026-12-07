@@ -42,7 +42,8 @@ export function AdvancedMenu({
       <button aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((o) => !o)} title={title} aria-label={title}>
         {trigger ?? (
           <>
-            ⚙ <span className="label">Advanced</span> ▾
+            ⚙ <span className="label">Advanced</span>
+            <span className="adv-caret"> ▾</span>
           </>
         )}
       </button>
@@ -59,7 +60,7 @@ export function AdvancedMenu({
               }}
             >
               <span className="adv-icon">{it.icon}</span>
-              <span>
+              <span className="adv-text">
                 <span className="adv-label">{it.label}</span>
                 {it.hint && <span className="muted small adv-hint">{it.hint}</span>}
               </span>

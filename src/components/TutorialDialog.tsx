@@ -114,7 +114,7 @@ export function TutorialDialog({ onClose }: { onClose: () => void }) {
               <strong>View the advanced tutorial?</strong> It covers the rest: cards from photos, immediate family, jobs, section
               templates, documents and pictures, working together, signing in, and saving and backups.
             </p>
-            <p className="muted small">You can open the tutorial again at any time with "❔ View tutorial" at the top.</p>
+            <p className="muted small">You can open the tutorial again at any time with the wizard's hat button (View tutorial) at the top.</p>
           </div>
         )}
 

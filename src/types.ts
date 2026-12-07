@@ -13,6 +13,10 @@ export interface Job {
   title: string;
   start: FuzzyDate;
   end: FuzzyDate;
+  /** Optional free text about the job (shown once "+ Add notes" is used). */
+  notes?: string;
+  /** Documents on this card (ids in person.documents, or links to someone else's) that belong to this job. */
+  docIds?: string[];
 }
 
 export interface DocItem {

@@ -89,7 +89,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     body: [
       'Click a card to open it. Edit first, middle and last names, maiden name, the name they were known as (a nickname, shown in quotes on the card), gender, and birth and death dates.',
       'Dates can be partial (just a year, or a month and year). Tick "est." if a date is estimated: it shows as "c. 1890".',
-      'Use the "✎ Edit / 👁 Read" tabs just below the card\'s name and picture to change how the card looks. Read shows everything filled in as plain text, with nothing to type into by mistake; click a relative\'s name to open their card, or a picture to see it larger. Cards you open next keep the view you chose.',
+      'Use the "Edit / Read" tabs just below the card\'s name and picture to change how the card looks. Read shows everything filled in as plain text, with nothing to type into by mistake; click a relative\'s name to open their card, or a picture to see it larger. Cards you open next keep the view you chose.',
       'Close the card with ✕, or just click anywhere on the board. Removing anything (a field, a section, a document or a person) always asks "Are you sure?" first.',
     ],
     touch: 'On a tablet or phone, tapping a card opens it as a full page. Tap "← Back to tree" when you\'re done.',
@@ -126,6 +126,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     body: [
       'Open a card, expand "Jobs" and click "+ Add job". Start and end dates are optional and can be estimated.',
       'Job titles already used on the board (such as Seamstress or Coal miner) appear in a list to keep things consistent. If it isn\'t there, just type a new one.',
+      '"+ Add notes" gives a job a box for anything else worth keeping, such as where they worked. "+ Add document" attaches a photo or file to the job (a payslip, a staff photo): upload one, or choose one already on the card or on someone else\'s. Files added here also appear under Documents.',
     ],
   },
   {
@@ -148,7 +149,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     body: [
       '"Documents" is always the last section on a card. It gathers every photo and file on the card, including ones added through a section\'s fields, and lists every place each one is used (one file can be used in several sections): click a place to jump to it. Use the All / Images / Files buttons to show just photos or just other files.',
       'Upload photos, certificates, newspaper clippings, PDFs or Word documents straight into it too (up to 50 MB each). Photos are kept at full size; a smaller copy is shown on the card so the board stays quick, and Preview and Download give you the full-size original. An attachment field in a section can hold a photo or a file: pick one already on the card or upload a new one. Give each one a name, an optional date (can be estimated) and an optional description. To list it under this card\'s own sections, click "+ Section" and pick one, or "New section…" to add a section to the card. A document can be in several sections, and ✕ on a section takes it out again. Then click Done. Cards with documents show a 📎. Don\'t have a copy yet? Click "Record without file" to note it: it shows an orange ! until you click "📎 Add file" on it and upload the scan or photo.',
-      'Click a picture (or "👁 Preview") to see the file larger, without leaving the card: photos, PDFs, text, audio and video show there, and anything else can be downloaded.',
+      'Click a picture (or "Preview") to see the file larger, without leaving the card: photos, PDFs, text, audio and video show there, and anything else can be downloaded.',
       'To change a document\'s name, date, sections, description or icon (shown when there\'s no picture, e.g. 📜 for a certificate), click "✎ Edit". To swap the file for a better scan, click "⇄ Replace file…" there: the name, date, sections and description stay, and every card using it gets the new file. Nothing is saved until you click Done; Cancel undoes your changes. If you try to close the card before finishing, it scrolls to the document and outlines it in red.',
       'A document can be shared between cards, e.g. a marriage certificate kept on the husband\'s card and used on the wife\'s. On the wife\'s card, click "+ From another person" in Documents, or choose "Document from another person…" in an attachment or photo field, then pick the person and the document. It isn\'t uploaded again: it shows "🔗 From …" on her card and "🔗 Also on …" on his, and a change to its name, date, description or file shows on both. Removing it from her card leaves his untouched.',
       'Click "Use as profile picture" on an image, or click the round photo at the top to upload a new one.',
