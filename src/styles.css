@@ -592,7 +592,7 @@ a.button-link { display: inline-flex; align-items: center; padding: 6px 12px; bo
 .view-tabs button { flex: 1; border: 0; border-radius: 7px; background: transparent; min-height: 34px; padding: 6px 12px; font-size: 14px; font-weight: 500; color: var(--accent); }
 .view-tabs button:hover:not(.on) { background: rgba(255,255,255,0.6); }
 .wizard-hat { width: 1.5em; height: 1.5em; vertical-align: -0.35em; }
-.eye-icon { width: 1.15em; height: 1.15em; vertical-align: -0.2em; margin-right: 2px; }
+.icon-svg { width: 1.15em; height: 1.15em; vertical-align: -0.2em; flex: none; }
 .view-tabs button.on { background: var(--accent); color: #fff; font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,0.18); }
 /* read view of a card */
 .read-view { display: grid; gap: 4px; }

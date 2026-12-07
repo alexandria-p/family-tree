@@ -1,3 +1,4 @@
+import { RedoIcon, UndoIcon } from './Icons';
 import type { ChangeLine, UndoEntry } from '../undo';
 import { ago, clock } from './RecycleBinDialog';
 import { Portal } from './TemplatesDialog';
@@ -58,7 +59,7 @@ export function HistoryDialog({
                     <Details lines={details(e)} />
                   </span>
                   <button onClick={() => onRedo(steps)} title={steps === 1 ? 'Redo this' : `Redo this and the ${steps - 1} before it`}>
-                    ↷ Redo{steps > 1 ? ` (${steps})` : ''}
+                    <RedoIcon /> Redo{steps > 1 ? ` (${steps})` : ''}
                   </button>
                 </li>
               ))}
@@ -74,11 +75,11 @@ export function HistoryDialog({
                   <span className="history-btns">
                     {steps > 1 && (
                       <button onClick={() => onUndoOnly(e)} title="Undo just this change, and keep everything you did after it">
-                        ↶ Undo only this
+                        <UndoIcon /> Undo only this
                       </button>
                     )}
                     <button onClick={() => onUndo(steps)} title={steps === 1 ? 'Undo this' : `Undo this and the ${steps - 1} after it`}>
-                      ↶ Undo{steps > 1 ? ` back to here (${steps})` : ''}
+                      <UndoIcon /> Undo{steps > 1 ? ` back to here (${steps})` : ''}
                     </button>
                   </span>
                 </li>
