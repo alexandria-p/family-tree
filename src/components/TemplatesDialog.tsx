@@ -58,6 +58,11 @@ function DiffList({ d }: { d: TemplateDiff }) {
           Input type changed: <b>{r}</b> <span className="muted">(not changed on cards where the value wouldn't fit)</span>
         </li>
       ))}
+      {d.reordered && (
+        <li>
+          Fields reordered: <b>{d.order.join(', ')}</b>
+        </li>
+      )}
     </ul>
   );
 }
@@ -112,8 +117,8 @@ export function ApplyTemplateDialog({
                 <b>Update every card using this template</b>
                 <span className="muted small">
                   {' '}
-                  ({cards} other card{cards === 1 ? '' : 's'}). Renames and new fields apply everywhere; removed fields stay
-                  where they're filled in.
+                  ({cards} other card{cards === 1 ? '' : 's'}). Renames, new fields and the field order apply everywhere; removed fields stay
+                  where they're filled in. Nothing entered on a card is lost.
                 </span>
               </span>
             </label>

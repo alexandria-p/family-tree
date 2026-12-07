@@ -34,7 +34,7 @@ import { makeDisplayCopy, stripMetadata } from '../images';
 import { addStorageUsage, wouldOverfill } from '../storageUsage';
 import { UploadError } from '../cloud';
 import { deleteDocFiles, retireDocFiles, storage, useFileUrl } from '../storage';
-import { fieldInUse, findTemplate, proposedFromSection, saveAsTemplate, sectionFromTemplate, templatesOf, updateTemplateFromSection } from '../templates';
+import { fieldInUse, findTemplate, retypeField, proposedFromSection, saveAsTemplate, sectionFromTemplate, templatesOf, updateTemplateFromSection } from '../templates';
 import { ApplyTemplateDialog } from './TemplatesDialog';
 import { confirmAction, tellUser } from './ConfirmDialog';
 import type { CustomSection, DocItem, FieldType, Gender, Job, Person, SectionField } from '../types';
@@ -113,7 +113,7 @@ async function storeUpload(file: File): Promise<DocItem> {
  * Upload files, telling the person (once, for all of them) about any that couldn't be: too big, or the
  * upload failed. Returns the documents for the ones that worked, in order.
  */
-async function uploadFiles(files: File[]): Promise<DocItem[]> {
+export async function uploadFiles(files: File[]): Promise<DocItem[]> {
   const results = await Promise.allSettled(files.map(storeUpload));
   const failed = results.flatMap((r, i) =>
     r.status === 'rejected' ? [`${files[i].name}: ${r.reason instanceof UploadRefused ? r.reason.message : 'the upload failed.'}`] : [],
@@ -123,11 +123,15 @@ async function uploadFiles(files: File[]): Promise<DocItem[]> {
 }
 
 /**
- * Called before the card closes (or another card opens). If a document is still being edited, keep the
- * card open: open its section, scroll to it and outline it in red with a message. Returns true if OK to leave.
+ * Called before the card closes (or another card opens, or the view switches to Read). If something is still
+ * being edited (a document, a field's label/type, a field being added, a new section with no title yet), keep
+ * the card open: open its section, scroll to it and outline it in red with a message. Returns true if OK to leave.
  */
+const UNFINISHED = '.panel .doc.editing, .panel .custom-field.editing, .panel .add-field, .panel details.custom.draft';
+/** Something on the open card is still being edited (also asked before the page is closed). */
+export const hasUnfinishedEdit = () => !!document.querySelector(UNFINISHED);
 function stopIfUnfinished(): boolean {
-  const el = document.querySelector<HTMLElement>('.panel .doc.editing');
+  const el = document.querySelector<HTMLElement>(UNFINISHED);
   if (!el) return true;
   const det = el.closest('details');
   if (det) det.open = true;
@@ -1275,7 +1279,7 @@ function CustomSectionView({
     });
 
   return (
-    <details open className="section custom">
+    <details open className={'section custom' + (isDraft ? ' draft' : '')}>
       <summary>
         <span className="section-name">
           {s.title || (isDraft ? 'New section' : 'Untitled section')}
@@ -1307,6 +1311,11 @@ function CustomSectionView({
           />
         </span>
       </summary>
+      {isDraft && (
+        <p className="unfinished-msg" role="alert">
+          Finish this first: give the new section a title or a field, or click Cancel.
+        </p>
+      )}
       <PField k={`section:${s.id}:title`} label="Section title">
         <LimitedInput max={LIMIT.title}
           list="section-titles"
@@ -1334,6 +1343,8 @@ function CustomSectionView({
           person={person}
           section={s}
           field={f}
+          index={fi}
+          count={fields.length}
           update={(fn) => up((x) => fn(sec(x).fields![fi], x))}
           remove={() => up((x) => void sec(x).fields!.splice(fi, 1))}
           move={(dir) =>
@@ -1342,6 +1353,15 @@ function CustomSectionView({
               const j = fi + dir;
               if (j < 0 || j >= arr.length) return;
               [arr[fi], arr[j]] = [arr[j], arr[fi]];
+            })
+          }
+          placeAt={(to) =>
+            up((x) => {
+              const arr = sec(x).fields!;
+              const k = arr.findIndex((y) => y.id === f.id);
+              if (k < 0) return;
+              const [it] = arr.splice(k, 1);
+              arr.splice(Math.min(to, arr.length), 0, it);
             })
           }
         />
@@ -1360,7 +1380,14 @@ function CustomSectionView({
           + Add field
         </button>
       )}
-      {isDraft && <p className="muted small">Give the section a title or add a field to keep it.</p>}
+      {isDraft && (
+        <p className="muted small draft-hint">
+          Give the section a title or add a field to keep it.{' '}
+          <button className="link" onClick={removeSection}>
+            Cancel
+          </button>
+        </p>
+      )}
       {updating && tpl && proposed && (
         <ApplyTemplateDialog
           prev={tpl}
@@ -1382,6 +1409,9 @@ function AddFieldForm({ onAdd, onCancel }: { onAdd: (label: string, type: FieldT
   const [type, setType] = useState<FieldType>('text');
   return (
     <div className="add-field item">
+      <p className="unfinished-msg" role="alert">
+        Finish this first: click Add field, or Cancel.
+      </p>
       <div className="row2">
         <div className="field">
           <label>Field label</label>
@@ -1415,74 +1445,133 @@ function AddFieldForm({ onAdd, onCancel }: { onAdd: (label: string, type: FieldT
   );
 }
 
+/**
+ * One field of a custom section. "✎ Edit" opens its label, type, order and Remove: label and type are a draft
+ * until Done (Cancel puts back the label, type and place it had). Changing the type converts what's entered
+ * where it can; anything that would be lost is shown first and Done asks before removing it.
+ */
 function FieldView({
   person,
   section,
   field: f,
+  index,
+  count,
   update,
   remove,
   move,
+  placeAt,
 }: {
   person: Person;
   section: CustomSection;
   field: SectionField;
+  index: number;
+  count: number;
   update: (fn: (f: SectionField, p: Person) => void) => void;
   remove: () => void;
   move: (dir: -1 | 1) => void;
+  placeAt: (index: number) => void;
 }) {
-  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState<{ label: string; type: FieldType; index: number } | null>(null);
   const k = `section:${section.id}:field:${f.id}`;
-  return (
-    <div className="custom-field" data-field-id={f.id}>
-      <div className="custom-field-head">
-        {editing ? (
-          <>
-            <LimitedInput max={LIMIT.title}
-              className="field-label-input"
+  const docName = f.docId ? person.documents.find((d) => d.id === f.docId)?.name : undefined;
+  const retype = draft ? retypeField(f, draft.type, docName || undefined) : null;
+  const typeName = (t: FieldType) => fieldTypeLabel[t].toLowerCase();
+
+  const cancel = () => {
+    if (draft && draft.index !== index) placeAt(draft.index);
+    setDraft(null);
+  };
+  const done = async () => {
+    if (!draft) return;
+    const label = draft.label;
+    const r = retypeField(f, draft.type, docName || undefined);
+    if (
+      r.lossy &&
+      !(await confirmAction({
+        title: `Are you sure you want to change "${label.trim() || 'Untitled field'}" to ${typeName(draft.type)}?`,
+        message: r.note,
+        confirmLabel: 'Change type',
+      }))
+    )
+      return;
+    if (label !== f.label || draft.type !== f.type)
+      update((x) => {
+        x.label = label;
+        r.apply(x);
+      });
+    setDraft(null);
+  };
+
+  if (draft)
+    return (
+      <div className="custom-field editing" data-field-id={f.id}>
+        <p className="unfinished-msg" role="alert">
+          Finish this first: click Done to keep your changes, or Cancel to undo them.
+        </p>
+        <div className="row2">
+          <div className="field">
+            <label>Field label</label>
+            <LimitedInput
+              max={LIMIT.title}
               list="field-labels"
-              value={f.label}
-              onChange={(e) => update((x) => void (x.label = e.target.value))}
+              value={draft.label}
+              onChange={(e) => setDraft({ ...draft, label: e.target.value })}
+              onKeyDown={(e) => e.key === 'Enter' && void done()}
               aria-label="Field label"
               autoFocus
             />
-            <select value={f.type} onChange={(e) => update((x) => void (x.type = e.target.value as FieldType))} aria-label="Field type">
+          </div>
+          <div className="field">
+            <label>Type</label>
+            <select value={draft.type} onChange={(e) => setDraft({ ...draft, type: e.target.value as FieldType })} aria-label="Field type">
               {(Object.keys(fieldTypeLabel) as FieldType[]).map((t) => (
                 <option key={t} value={t}>
                   {fieldTypeLabel[t]}
                 </option>
               ))}
             </select>
-            <button className="icon small-btn" onClick={() => move(-1)} title="Move up" aria-label="Move up">
-              ↑
-            </button>
-            <button className="icon small-btn" onClick={() => move(1)} title="Move down" aria-label="Move down">
-              ↓
-            </button>
-            <button
-              className="link danger"
-              onClick={async () =>
-                (await confirmAction({
-                  title: `Are you sure you want to remove the field "${f.label || 'Untitled field'}"?`,
-                  message: `${fieldInUse(f) ? "What's entered in it will be removed from this card. " : ''}${BIN_NOTE}`,
-                  confirmLabel: 'Remove field',
-                })) && remove()
-              }
-            >
-              Remove
-            </button>
-            <button className="link" onClick={() => setEditing(false)}>
-              Done
-            </button>
-          </>
-        ) : (
-          <>
-            <span className="custom-field-label">{f.label || 'Untitled field'}</span>
-            <span className="muted small">{fieldTypeLabel[f.type]}</span>
-            <button className="icon small-btn" onClick={() => setEditing(true)} title="Edit label or type" aria-label="Edit field">
-              ✎
-            </button>
-          </>
-        )}
+          </div>
+        </div>
+        {retype?.note && <p className={'retype-note small' + (retype.lossy ? ' lossy' : '')}>{retype.note}</p>}
+        <div className="field-edit-actions">
+          <button className="small-btn" disabled={index === 0} onClick={() => move(-1)} aria-label="Move up">
+            ↑ Up
+          </button>
+          <button className="small-btn" disabled={index === count - 1} onClick={() => move(1)} aria-label="Move down">
+            ↓ Down
+          </button>
+          <span className="spacer" />
+          <button
+            className="link danger"
+            onClick={async () =>
+              (await confirmAction({
+                title: `Are you sure you want to remove the field "${f.label || 'Untitled field'}"?`,
+                message: `${fieldInUse(f) ? "What's entered in it will be removed from this card. " : ''}${BIN_NOTE}`,
+                confirmLabel: 'Remove field',
+              })) && remove()
+            }
+          >
+            Remove field
+          </button>
+        </div>
+        <div className="doc-actions">
+          <span className="spacer" />
+          <button onClick={cancel}>Cancel</button>
+          <button className="primary" onClick={() => void done()}>
+            Done
+          </button>
+        </div>
+      </div>
+    );
+
+  return (
+    <div className="custom-field" data-field-id={f.id}>
+      <div className="custom-field-head">
+        <span className="custom-field-label">{f.label || 'Untitled field'}</span>
+        <span className="muted small">{fieldTypeLabel[f.type]}</span>
+        <button className="link field-edit-btn" onClick={() => setDraft({ label: f.label, type: f.type, index })} title="Change the label or type, move or remove this field" aria-label="Edit field">
+          ✎ Edit
+        </button>
       </div>
       <PField k={k}>
         {f.type === 'text' && <LimitedInput max={LIMIT.text} value={f.text ?? ''} onChange={(e) => update((x) => void (x.text = e.target.value))} />}
@@ -1498,7 +1587,6 @@ function FieldView({
   );
 }
 
-/** For photo / attachment fields: choose one of this card's attachments, or upload a new one. */
 function AttachmentPicker({
   person,
   section,

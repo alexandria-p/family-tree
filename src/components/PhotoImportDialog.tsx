@@ -52,7 +52,14 @@ const targetLabel = (t: Target) =>
  * Create an index card from a photo (e.g. a phone picture of a handwritten card).
  * Text is read on-device; the photo itself is never stored.
  */
-export function PhotoImportDialog({ onCreate, onClose }: { onCreate: (r: ParsedRecord) => void; onClose: () => void }) {
+export function PhotoImportDialog({
+  onCreate,
+  onClose,
+}: {
+  /** `photo`: the picture the card was read from (as chosen, untouched), to keep on the new card */
+  onCreate: (r: ParsedRecord, photo: File | null) => Promise<void> | void;
+  onClose: () => void;
+}) {
   const { tree } = useBoard();
   const input = useRef<HTMLInputElement>(null);
   // The first time, explain the download (and suggest Wi-Fi) before anything is fetched
@@ -79,6 +86,9 @@ export function PhotoImportDialog({ onCreate, onClose }: { onCreate: (r: ParsedR
   const [selected, setSelected] = useState<string | null>(null);
   const [rec, setRec] = useState<ParsedRecord | null>(null);
   const [error, setError] = useState('');
+  /** the photo as chosen: added to the new card's documents */
+  const [photo, setPhoto] = useState<File | null>(null);
+  const [creating, setCreating] = useState(false);
   const rowRefs = useRef<Record<string, HTMLDivElement | null>>({});
 
   // Release the photo from memory when the dialog closes (it is never saved)
@@ -94,6 +104,7 @@ export function PhotoImportDialog({ onCreate, onClose }: { onCreate: (r: ParsedR
 
   const pick = async (file: File | undefined) => {
     if (!file) return;
+    setPhoto(file);
     setError('');
     // Apply the photo's rotation first so the row outlines line up with what you see
     const blob = await sanitizeUpload(file, 2000);
@@ -536,8 +547,20 @@ export function PhotoImportDialog({ onCreate, onClose }: { onCreate: (r: ParsedR
             </button>
           )}
           {step === 'check' && (
-            <button className="primary" onClick={() => rec && onCreate(rec)}>
-              Create card
+            <button
+              className="primary"
+              disabled={creating}
+              onClick={async () => {
+                if (!rec) return;
+                setCreating(true);
+                try {
+                  await onCreate(rec, image ? photo : null);
+                } finally {
+                  setCreating(false);
+                }
+              }}
+            >
+              {creating ? 'Saving the photo…' : 'Create card'}
             </button>
           )}
         </div>
