@@ -56,7 +56,12 @@ for (const t of trees) {
     db.rows('people', q),
     db.rows('relationships', q),
     db.rows('section_templates', q),
-    db.rows('bin_items', q),
+    // The bin table arrives with a migration; the backup before that migration
+    // runs must still work, so a missing table counts as an empty bin.
+    db.rows('bin_items', q).catch((e) => {
+      if (/PGRST205|Could not find the table/.test(String(e?.message))) return [];
+      throw e;
+    }),
     db.rows('tree_members', q),
   ]);
   const files = {};
