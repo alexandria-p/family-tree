@@ -35,11 +35,21 @@ export function tellUser(title: string, message?: string): Promise<void> {
 export function ConfirmHost() {
   const [pending, setPending] = useState<Pending | null>(null);
   const okRef = useRef<HTMLButtonElement>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  // the red button only works after a moment (a second tap or click meant for what was there before)
+  const [armed, setArmed] = useState(false);
   useEffect(() => {
     show = setPending;
     return () => void (show = null);
   }, []);
-  useEffect(() => okRef.current?.focus(), [pending]);
+  // Focus Cancel, not the red button: someone still typing (e.g. a comment) when this pops up mustn't
+  // delete something with their next Enter or Space. A notice just has OK.
+  useEffect(() => {
+    (cancelRef.current ?? okRef.current)?.focus();
+    setArmed(false);
+    const t = setTimeout(() => setArmed(true), 500);
+    return () => clearTimeout(t);
+  }, [pending]);
   if (!pending) return null;
   const done = (ok: boolean) => {
     pending.resolve(ok);
@@ -58,8 +68,10 @@ export function ConfirmHost() {
             </button>
           ) : (
             <>
-              <button onClick={() => done(false)}>Cancel</button>
-              <button ref={okRef} className="danger-solid" onClick={() => done(true)}>
+              <button ref={cancelRef} onClick={() => done(false)}>
+                Cancel
+              </button>
+              <button ref={okRef} className="danger-solid" disabled={!armed} onClick={() => done(true)}>
                 {pending.confirmLabel ?? 'Remove'}
               </button>
             </>

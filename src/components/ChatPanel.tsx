@@ -73,6 +73,11 @@ export function openCardComments(openPerson: (id: string) => boolean, id: string
   else window.dispatchEvent(new CustomEvent(COMMENTS_EVENT, { detail: id })); // already open: still scroll there
 }
 
+/** Comments shown on a card before "Show N earlier comments". */
+const COMMENTS_SHOWN = 5;
+/** …and how many more each click on it shows. */
+const COMMENTS_MORE = 20;
+
 // what's been typed but not sent (kept when the chat or the card is closed): '' = the chat, else a card id
 const drafts = new Map<string, MentionDraft>();
 
@@ -196,6 +201,12 @@ export function CardComments({ person }: { person: Person }) {
     return () => window.removeEventListener(COMMENTS_EVENT, go);
   }, [person.id]);
   const unread = list.filter(chat.isUnread).length;
+  // the latest few, or from the first one that's new to you (as it was when the card opened); "Show N earlier" for the rest
+  const [more, setMore] = useState(0);
+  const [firstNewAtOpen] = useState(() => list.findIndex(chat.isUnread));
+  const start = Math.max(0, Math.min(list.length - COMMENTS_SHOWN, firstNewAtOpen < 0 ? Infinity : firstNewAtOpen));
+  const shownFrom = Math.max(0, start - more);
+  const next = Math.min(COMMENTS_MORE, shownFrom);
   // a new comment arriving while the card is open opens the comments too
   const lastUnread = useRef(unread);
   useEffect(() => {
@@ -211,8 +222,13 @@ export function CardComments({ person }: { person: Person }) {
       </summary>
       {open && (
         <>
+          {shownFrom > 0 && (
+            <button className="link comments-earlier" onClick={() => setMore((n) => n + COMMENTS_MORE)}>
+              {shownFrom > next ? `Show ${next} of ${shownFrom} earlier comments` : `Show ${next === 1 ? '1 earlier comment' : `${next} earlier comments`}`}
+            </button>
+          )}
           {list.length ? (
-            <MessageList messages={list} />
+            <MessageList messages={list.slice(shownFrom)} />
           ) : (
             <p className="muted small">
               A note for the family about {displayName(person)}: a question, something to check, a memory. Comments also show
