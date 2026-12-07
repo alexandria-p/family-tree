@@ -21,6 +21,12 @@ function dayLabel(iso: string): string {
   return d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', ...(d.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) });
 }
 const timeLabel = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+/** "3 Dec, 1:37 pm" (with the year if it isn't this year): next to the name in a card's comments, which have no day headings. */
+const dateTimeLabel = (iso: string) => {
+  const d = new Date(iso);
+  const date = d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', ...(d.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) });
+  return `${date}, ${timeLabel(iso)}`;
+};
 
 /** The chat button for the top right: a speech bubble with a red count of unread messages. */
 export function ChatButton({ onClick }: { onClick: () => void }) {
@@ -228,7 +234,7 @@ function MessageList({ messages, newIds, inChat }: { messages: ChatMessage[]; ne
         const day = dayLabel(m.createdAt);
         return (
           <li key={m.id} className="chat-row">
-            {(i === 0 || dayLabel(messages[i - 1].createdAt) !== day) && <div className="chat-day">{day}</div>}
+            {inChat && (i === 0 || dayLabel(messages[i - 1].createdAt) !== day) && <div className="chat-day">{day}</div>}
             {i === firstNew && i > 0 && <div className="chat-new">New</div>}
             <MessageItem m={m} inChat={inChat} />
           </li>
@@ -303,7 +309,7 @@ function MessageItem({ m, inChat }: { m: ChatMessage; inChat?: boolean }) {
       <Avatar name={a.name} color={a.color} initials={a.initials} small />
       <div className="chat-body">
         <div className="chat-meta">
-          <b>{mine ? 'You' : a.name}</b> <span className="muted small">{timeLabel(m.createdAt)}{m.editedAt ? ' · edited' : ''}</span>
+          <b>{mine ? 'You' : a.name}</b> <span className="muted small">{inChat ? timeLabel(m.createdAt) : dateTimeLabel(m.createdAt)}{m.editedAt ? ' · edited' : ''}</span>
         </div>
         {inChat && m.personId && (
           <button className="chat-about" disabled={!person} onClick={() => person && openCardComments(openPerson, person.id)} title={person ? 'Open this card at its comments' : undefined}>

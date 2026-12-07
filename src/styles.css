@@ -749,11 +749,9 @@ button.link.read-person { min-height: 0; line-height: inherit; text-align: left;
 .chat-composer textarea { flex: 1; resize: none; min-height: 38px; max-height: 140px; field-sizing: content; box-sizing: border-box; }
 .chat-composer button { flex: none; min-height: 38px; }
 /* comments at the bottom of a card */
-/* on a card: each comment a soft box, the day as a small heading, the box to write in lined up with Send */
+/* on a card: each comment a soft box (date and time by the name), the box to write in lined up with Send */
 .card-comments > p.muted { margin: 6px 0 4px; }
 .card-comments .chat-list { margin: 8px 0 0; display: flex; flex-direction: column; gap: 6px; }
-.card-comments .chat-day { text-align: left; margin: 6px 0 2px; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
-.card-comments .chat-row:first-child .chat-day { margin-top: 0; }
 .card-comments .chat-msg { padding: 8px 10px; background: #faf6ee; border: 1px solid #efe5d3; border-radius: 10px; }
 .card-comments .chat-msg.mine { background: #fff; }
 .card-comments .chat-msg.mentions-me { padding: 8px 10px; background: #fff4e6; border-color: #ffd8a8; box-shadow: inset 3px 0 0 #f08c00; }
