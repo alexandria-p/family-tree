@@ -16,6 +16,7 @@ permissions:
 jobs:
   seed:
     runs-on: ubuntu-latest
+    environment: Production # secrets live here; only the main branch may use them
     # one change to the live database at a time (shared with the deploy and Database migrations)
     concurrency:
       group: live-database

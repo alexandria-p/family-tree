@@ -13,6 +13,7 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
+    environment: Production # secrets live here; only the main branch may use them
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7

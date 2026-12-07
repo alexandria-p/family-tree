@@ -27,6 +27,7 @@ jobs:
   backup:
     if: ${{ !inputs.skip_backup }}
     runs-on: ubuntu-latest
+    environment: Production # secrets live here; only the main branch may use them
     timeout-minutes: 60
     permissions:
       contents: read
@@ -63,6 +64,7 @@ jobs:
     needs: backup
     if: ${{ !cancelled() && (needs.backup.result == 'success' || (needs.backup.result == 'skipped' && inputs.skip_backup)) }}
     runs-on: ubuntu-latest
+    environment: Production # secrets live here; only the main branch may use them
     timeout-minutes: 15
     permissions:
       contents: read
