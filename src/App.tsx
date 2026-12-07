@@ -39,7 +39,8 @@ import { backupNow, exportTree, flushRetiredFiles, importTree, retireFileIds, st
 import { applyDiff, applyList, diffList, diffTrees, isEmptyDiff, loadTree, saveDiff, type CloudTree } from './cloud';
 import { confirmAction, tellUser } from './components/ConfirmDialog';
 import { LocalCardsOffer } from './components/LocalCardsOffer';
-import type { EdgeRoute, ParentLink, Person, Relationship, Tree, Union } from './types';
+import type { EdgeRoute, ParentLink, Person, Relationship, SectionTemplate, Tree, Union } from './types';
+import { mergeCardIn } from './merge';
 import type { ParsedRecord } from './ocr';
 import { useIsTouch, useMediaQuery } from './useMedia';
 import { PersonCard, type PersonNode } from './components/PersonCard';
@@ -197,6 +198,30 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
     [cloud, commit],
   );
 
+  /**
+   * Cards changed by a collaborator. Live site: if we have unsaved changes to the same card, both sides'
+   * changes are merged part by part (see merge.ts), so different fields edited at the same time both stay.
+   * Their copy is what they save, so it becomes our saved baseline. `templates`: a template save/update,
+   * which only touches cards already on the board.
+   */
+  const applyPeople = useCallback(
+    (incoming: Person[], templates?: SectionTemplate[]) => {
+      const t = treeRef.current!;
+      const base = baseRef.current;
+      const only = templates ? incoming.filter((p) => t.people[p.id]) : incoming;
+      const people = { ...t.people };
+      for (const p of only) people[p.id] = cloud ? mergeCardIn(base.people[p.id], t.people[p.id], p) : p;
+      const next = { ...t, people, ...(templates ? { templates } : {}) };
+      treeRef.current = next;
+      setTreeState(next);
+      if (!cloud) return commit(next); // local demo: every tab saves the whole tree to the same browser storage
+      const bp = { ...base.people };
+      for (const p of only) bp[p.id] = p;
+      baseRef.current = { ...base, people: bp, ...(templates ? { templates } : {}) };
+    },
+    [cloud, commit],
+  );
+
   // ---------- remote changes from collaborators ----------
   const applyRemote = useCallback(
     (op: Op) => {
@@ -217,7 +242,7 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
         );
         return;
       }
-      if (op.type === 'person') return applyBoth((t) => ({ ...t, people: { ...t.people, [op.person.id]: op.person } }));
+      if (op.type === 'person') return applyPeople([op.person]);
       if (op.type === 'person-delete') {
         setOpenPersonId((o) => (o === op.id ? null : o));
         return applyBoth((t) => {
@@ -228,14 +253,9 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
       if (op.type === 'rels')
         return applyBoth((t) => ({ ...t, relationships: applyList(t.relationships, { upsert: op.upsert, remove: op.remove }) }));
       if (op.type === 'bin') return applyBoth((t) => ({ ...t, bin: applyList(t.bin ?? [], { upsert: op.upsert, remove: op.remove }) }));
-      if (op.type === 'bulk')
-        return applyBoth((t) => {
-          const people = { ...t.people };
-          op.people.forEach((p) => people[p.id] && (people[p.id] = p));
-          return { ...t, people, templates: op.templates };
-        });
+      if (op.type === 'bulk') return applyPeople(op.people, op.templates);
     },
-    [cloud, commit, applyBoth],
+    [cloud, commit, applyBoth, applyPeople],
   );
 
   /** Ops that bring someone up to date with what we've changed since the database last had it. */
@@ -258,9 +278,13 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
       if (!cloud) return;
       if (reconnect) {
         const fresh = await loadTree(cloud.id);
-        const mine = diffTrees(baseRef.current, treeRef.current!); // our unsaved edits, kept on top
+        const old = baseRef.current;
+        const mine = diffTrees(old, treeRef.current!); // our unsaved edits, kept on top
         baseRef.current = fresh;
+        // our unsaved changes to a card someone else also changed meanwhile are merged with theirs
         const next = applyDiff(fresh, mine);
+        for (const p of mine.people.upsert)
+          if (fresh.people[p.id]) next.people[p.id] = mergeCardIn(old.people[p.id], p, fresh.people[p.id]);
         treeRef.current = next;
         setTreeState(next);
         setOpenPersonId((o) => (o && next.people[o] ? o : null));
