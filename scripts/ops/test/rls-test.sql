@@ -105,6 +105,31 @@ select pg_temp.act_as('00000000-0000-0000-0000-00000000000b');
 delete from public.bin_items where id = 'b1';
 select pg_temp.expect((select count(*) from public.bin_items) = 0, 'editor restores / deletes from the recycle bin');
 
+-- Chat (0007): every member reads and writes (viewers too); only the author edits or deletes; read markers are private
+select pg_temp.act_as('00000000-0000-0000-0000-00000000000c');
+insert into public.chat_messages (tree_id, id, data) values ('11111111-1111-1111-1111-111111111111', 'c1', '{"text":"Hello"}');
+select pg_temp.expect((select author_id from public.chat_messages where id = 'c1') = auth.uid(), 'viewer writes in the chat, as themselves');
+select pg_temp.expect(pg_temp.fails($$insert into public.chat_messages (tree_id, id, author_id, data) values ('11111111-1111-1111-1111-111111111111', 'c2', '00000000-0000-0000-0000-00000000000a', '{"text":"x"}')$$)
+  or (select author_id from public.chat_messages where id = 'c2') = auth.uid(), 'cannot write a message as someone else');
+delete from public.chat_messages where id = 'c2';
+insert into public.chat_reads (tree_id, last_read_at) values ('11111111-1111-1111-1111-111111111111', now());
+select pg_temp.act_as('00000000-0000-0000-0000-00000000000b');
+select pg_temp.expect((select count(*) from public.chat_messages) = 1, 'editor reads the chat');
+update public.chat_messages set data = '{"text":"Changed"}' where id = 'c1';
+delete from public.chat_messages where id = 'c1';
+select pg_temp.expect((select data->>'text' from public.chat_messages where id = 'c1') = 'Hello', 'cannot edit or delete someone else''s message');
+select pg_temp.expect((select count(*) from public.chat_reads) = 0, 'cannot see someone else''s read marker');
+select pg_temp.act_as('00000000-0000-0000-0000-00000000000d');
+select pg_temp.expect((select count(*) from public.chat_messages) = 0, 'outsider sees no chat');
+select pg_temp.expect(pg_temp.fails($$insert into public.chat_messages (tree_id, id, data) values ('11111111-1111-1111-1111-111111111111', 'o1', '{"text":"x"}')$$), 'outsider cannot write in the chat');
+select pg_temp.act_as('00000000-0000-0000-0000-00000000000c');
+update public.chat_messages set data = '{"text":"Hello again","editedAt":"x"}', created_at = '2000-01-01' where id = 'c1';
+select pg_temp.expect((select data->>'text' from public.chat_messages where id = 'c1') = 'Hello again', 'author edits their own message');
+select pg_temp.expect((select created_at from public.chat_messages where id = 'c1') > '2020-01-01', 'cannot backdate a message');
+select pg_temp.expect((select count(*) from public.chat_reads) = 1, 'sees own read marker');
+delete from public.chat_messages where id = 'c1';
+select pg_temp.expect((select count(*) from public.chat_messages) = 0, 'author deletes their own message');
+
 -- Nobody signed in can change the database's structure, not even an owner or editor
 select pg_temp.act_as('00000000-0000-0000-0000-00000000000a');
 select pg_temp.expect(pg_temp.fails($$create table public.mine (id int)$$), 'signed-in users cannot add tables');
@@ -122,6 +147,7 @@ reset role; set role anon; select set_config('request.jwt.claim.sub', '', false)
 select pg_temp.expect(pg_temp.fails($$select * from public.people$$), 'signed-out users cannot read people');
 select pg_temp.expect(pg_temp.fails($$select * from public.trees$$), 'signed-out users cannot read trees');
 select pg_temp.expect(pg_temp.fails($$select * from public.bin_items$$), 'signed-out users cannot read the recycle bin');
+select pg_temp.expect(pg_temp.fails($$select * from public.chat_messages$$), 'signed-out users cannot read the chat');
 
 -- Live updates: only members can use the tree's private channel "tree:<id>" (0002_realtime.sql).
 -- Realtime authorises a join by running a select / insert with realtime.topic() set to the channel name.

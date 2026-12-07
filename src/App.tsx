@@ -41,6 +41,8 @@ import { confirmAction, tellUser } from './components/ConfirmDialog';
 import { LocalCardsOffer } from './components/LocalCardsOffer';
 import type { EdgeRoute, ParentLink, Person, Relationship, SectionTemplate, Tree, Union } from './types';
 import { mergeCardIn } from './merge';
+import { ChatContext, useChatState } from './chat';
+import { ChatButton, ChatPanel } from './components/ChatPanel';
 import type { ParsedRecord } from './ocr';
 import { useIsTouch, useMediaQuery } from './useMedia';
 import { PersonCard, type PersonNode } from './components/PersonCard';
@@ -114,6 +116,15 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
   // shown automatically the first time someone uses the app in this browser
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [tutorialOpen, setTutorialOpen] = useState(() => !localStorage.getItem(TUTORIAL_SEEN_KEY));
+  const [chatOpen, setChatOpen] = useState(false);
+  const sendOpRef = useRef<(op: Op) => boolean>(() => false);
+  // the chat: messages are saved the moment they're sent, then sent live (see chat.ts)
+  const chatSend = useCallback((op: Op) => void sendOpRef.current(op), []);
+  const chat = useChatState({ cloud, me, send: chatSend });
+  const chatRemote = useRef(chat.applyRemote);
+  chatRemote.current = chat.applyRemote;
+  const chatReload = useRef(chat.reload);
+  chatReload.current = chat.reload;
   const [nodes, setNodes] = useState<PersonNode[]>([]);
 
   /** Our own change: shown at once, saved by the next autosave. */
@@ -252,6 +263,7 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
       }
       if (op.type === 'rels')
         return applyBoth((t) => ({ ...t, relationships: applyList(t.relationships, { upsert: op.upsert, remove: op.remove }) }));
+      if (op.type === 'chat') return chatRemote.current(op);
       if (op.type === 'bin') return applyBoth((t) => ({ ...t, bin: applyList(t.bin ?? [], { upsert: op.upsert, remove: op.remove }) }));
       if (op.type === 'bulk') return applyPeople(op.people, op.templates);
     },
@@ -272,7 +284,6 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
   }, []);
 
   // (re)connected: catch up with the database after a dropped connection, then send what others missed
-  const sendOpRef = useRef<(op: Op) => boolean>(() => false);
   const onConnected = useCallback(
     async (reconnect: boolean) => {
       if (!cloud) return;
@@ -288,6 +299,7 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
         treeRef.current = next;
         setTreeState(next);
         setOpenPersonId((o) => (o && next.people[o] ? o : null));
+        void chatReload.current(); // messages sent while we were away
       }
       const u = unsent.current;
       unsent.current = { people: new Set(), rels: new Set(), templates: false, bin: new Set() };
@@ -1006,6 +1018,7 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
 
   return (
     <BoardContext.Provider value={ctx}>
+      <ChatContext.Provider value={chat.state}>
       <div
         className={'board' + (isTouch ? ' touch' : '') + (openPersonId ? ' has-panel' : '')}
         onPointerMove={(e) => updatePresence({ cursor: rf.screenToFlowPosition({ x: e.clientX, y: e.clientY }) })}
@@ -1100,6 +1113,7 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
           )}
 
           <Panel position="top-right" className="people-online" style={{ marginRight: openPersonId ? 440 : 15 }}>
+            <ChatButton onClick={() => setChatOpen((o) => !o)} />
             {peers.map((p) => (
               <Avatar
                 key={p.id}
@@ -1150,6 +1164,7 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
 
       {cloud && !readOnly && <LocalCardsOffer />}
       {relDialog && <RelationshipDialog key={JSON.stringify(relDialog)} state={relDialog} onClose={() => setRelDialog(null)} />}
+      {chatOpen && <ChatPanel onClose={() => setChatOpen(false)} />}
       {photoOpen && <PhotoImportDialog onCreate={createFromPhoto} onClose={() => setPhotoOpen(false)} />}
       <ConfirmHost />
       {templatesOpen && <TemplatesDialog onClose={() => setTemplatesOpen(false)} />}
@@ -1183,6 +1198,7 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
           onClose={() => setEditingProfile(false)}
         />
       )}
+      </ChatContext.Provider>
     </BoardContext.Provider>
   );
 }

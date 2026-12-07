@@ -52,17 +52,19 @@ function strings(v, into = new Set()) {
 
 for (const t of trees) {
   const q = `tree_id=eq.${t.id}`;
-  const [people, rels, tpls, bin, members] = await Promise.all([
+  // Tables that arrive with a migration: the backup before that migration runs must still work,
+  // so a missing table counts as empty.
+  const orEmpty = (e) => {
+    if (/PGRST205|Could not find the table/.test(String(e?.message))) return [];
+    throw e;
+  };
+  const [people, rels, tpls, bin, members, chat] = await Promise.all([
     db.rows('people', q),
     db.rows('relationships', q),
     db.rows('section_templates', q),
-    // The bin table arrives with a migration; the backup before that migration
-    // runs must still work, so a missing table counts as an empty bin.
-    db.rows('bin_items', q).catch((e) => {
-      if (/PGRST205|Could not find the table/.test(String(e?.message))) return [];
-      throw e;
-    }),
+    db.rows('bin_items', q).catch(orEmpty),
     db.rows('tree_members', q),
+    db.rows('chat_messages', q).catch(orEmpty),
   ]);
   const files = {};
   for (const f of await db.listFiles(t.id)) {
@@ -85,6 +87,8 @@ for (const t of trees) {
     name: t.name,
     createdAt: t.created_at,
     members: members.map((m) => ({ userId: m.user_id, role: m.role })),
+    // The chat and card comments (not part of the tree itself, so not in the Import file below)
+    chat: chat.map((m) => ({ id: m.id, authorId: m.author_id, createdAt: m.created_at, ...m.data })),
     // Same shape as the app's Export file (src/storage.ts exportTree) → restorable with Import.
     export: {
       format: 'family-tree-export',

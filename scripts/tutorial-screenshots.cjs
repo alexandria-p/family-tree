@@ -216,6 +216,26 @@ async function capture() {
   await page.waitForTimeout(500);
   await hl('.people-online');
   await shot('together.jpg');
+
+  // chat: Jordan writes in the chat and comments on Edith's card; we get a red count, open the chat and reply
+  await other.click('.chat-btn');
+  await other.fill('.chat-panel .chat-composer textarea', "I found Arthur's discharge papers in Gran's box of letters. I'll scan them this weekend.");
+  await other.click('.chat-panel .chat-composer button:has-text("Send")');
+  await other.click('.chat-panel .close-btn');
+  await other.locator('.card:has-text("Edith")').first().dispatchEvent('click');
+  const oc = other.locator('.panel .card-comments');
+  if (!(await oc.evaluate((d) => d.open))) await oc.locator('summary').click();
+  await oc.locator('.chat-composer textarea').fill('Does anyone know where Edith is buried?');
+  await oc.locator('button:has-text("Send")').click();
+  await page.waitForTimeout(800);
+  await closePanel();
+  await page.click('.chat-btn');
+  await page.fill('.chat-panel .chat-composer textarea', 'Brilliant, thank you!');
+  await page.click('.chat-panel .chat-composer button:has-text("Send")');
+  await page.waitForTimeout(300);
+  await hl('.chat-panel');
+  await shot('chat.jpg');
+  await page.click('.chat-panel .close-btn');
   await other.close();
   await closePanel();
 

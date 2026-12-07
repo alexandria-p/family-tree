@@ -1,6 +1,8 @@
 import { memo, type CSSProperties } from 'react';
 import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
 import { useBoard } from '../context';
+import { useChat } from '../chat';
+import { ChatIcon } from './Icons';
 import { displayName, isImage, lifespan, resolveDoc, viewFileId } from '../model';
 import { useFileUrl } from '../storage';
 import { Avatar } from './Presence';
@@ -11,6 +13,7 @@ const genderMark = { female: '♀', male: '♂', other: '⚥', unknown: '' } as 
 
 function PersonCardImpl({ id, selected }: NodeProps<PersonNode>) {
   const { tree, peers, openPersonId } = useBoard();
+  const { messages } = useChat();
   const p = tree.people[id];
   const own = p?.documents.find((d) => d.id === p.profileDocId);
   const shown = own && resolveDoc(tree, own); // may be a photo kept on another card
@@ -21,6 +24,7 @@ function PersonCardImpl({ id, selected }: NodeProps<PersonNode>) {
   const viewers = peers.filter((x) => x.openPersonId === id);
   const outline = viewers[0]?.color;
   const docCount = p.documents.length;
+  const comments = messages.filter((m) => m.personId === id).length;
 
   return (
     <div
@@ -54,9 +58,19 @@ function PersonCardImpl({ id, selected }: NodeProps<PersonNode>) {
         {p.maidenName && <div className="card-maiden">née {p.maidenName}</div>}
         <div className="card-dates">{lifespan(p) || <em>dates unknown</em>}</div>
       </div>
-      {docCount > 0 && (
-        <div className="card-clip" title={`${docCount} attachment${docCount > 1 ? 's' : ''}`}>
-          📎<span>{docCount}</span>
+      {(docCount > 0 || comments > 0) && (
+        <div className="card-badges">
+          {comments > 0 && (
+            <span className="card-comment-count" title={`${comments} comment${comments > 1 ? 's' : ''}`}>
+              <ChatIcon />
+              <span>{comments}</span>
+            </span>
+          )}
+          {docCount > 0 && (
+            <span className="card-clip" title={`${docCount} attachment${docCount > 1 ? 's' : ''}`}>
+              📎<span>{docCount}</span>
+            </span>
+          )}
         </div>
       )}
     </div>

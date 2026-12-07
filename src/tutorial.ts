@@ -167,6 +167,17 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     ],
   },
   {
+    id: 'chat',
+    advanced: true,
+    title: 'Chat and comments',
+    image: 'chat.jpg',
+    body: [
+      'Click "Chat" at the top right to talk to the family. Messages stay there, so you can see what people said while you were away, or leave a message for someone who isn\'t on yet. A red number on the button shows how many new messages you haven\'t read.',
+      'To comment on one person, open their card and use "Comments" near the bottom, for example a question or something to check. Comments also show in the chat with "About …" (tap it to open the card), and cards with comments show a small speech bubble and the number of comments.',
+      'You can change or delete your own messages and comments: click "Edit" or "Delete" under them. Deleting asks first.',
+    ],
+  },
+  {
     id: 'signin',
     advanced: true,
     title: 'Signing in',

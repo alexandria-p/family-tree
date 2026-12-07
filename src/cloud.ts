@@ -1,6 +1,6 @@
 import { supabase } from './supabase';
 import type { StorageAdapter } from './storage';
-import type { BinItem, Person, Relationship, SectionTemplate, Tree } from './types';
+import type { BinItem, ChatMessage, Person, Relationship, SectionTemplate, Tree } from './types';
 
 /**
  * The shared tree in Supabase (tables and policies: supabase/migrations).
@@ -220,4 +220,61 @@ export function cloudFiles(treeId: string): Pick<StorageAdapter, 'putFile' | 'ge
       return Number(data);
     },
   };
+}
+
+// ---------- chat (and comments on cards) ----------
+
+export interface ChatAuthor {
+  name: string;
+  color: string;
+  initials?: string;
+}
+type ChatRow = { id: string; author_id: string; created_at: string; data: Omit<ChatMessage, 'id' | 'authorId' | 'createdAt'> };
+const fromRow = (r: ChatRow): ChatMessage => ({ ...r.data, id: r.id, authorId: r.author_id, createdAt: r.created_at });
+/** The chat table arrives with a migration: until it has run, the chat is simply empty. */
+const noTable = (e: { message: string; code?: string } | null) => !!e && (e.code === 'PGRST205' || /Could not find the table/.test(e.message));
+const CHAT_COLS = 'id, author_id, created_at, data';
+export const CHAT_HISTORY = 500;
+
+/** The latest messages (oldest first), and when this person last read the chat. */
+export async function loadChat(treeId: string, userId: string): Promise<{ messages: ChatMessage[]; lastRead: string | null }> {
+  const [msgs, read] = await Promise.all([
+    sb().from('chat_messages').select(CHAT_COLS).eq('tree_id', treeId).order('created_at', { ascending: false }).limit(CHAT_HISTORY),
+    sb().from('chat_reads').select('last_read_at').eq('tree_id', treeId).eq('user_id', userId).maybeSingle(),
+  ]);
+  if (noTable(msgs.error)) return { messages: [], lastRead: null };
+  fail("Couldn't load the chat", msgs.error);
+  return { messages: ((msgs.data ?? []) as ChatRow[]).map(fromRow).reverse(), lastRead: (read.data?.last_read_at as string | undefined) ?? null };
+}
+
+/** Names and colours of the people who wrote messages (from their profiles, so nobody can post as someone else). */
+export async function loadChatAuthors(ids: string[]): Promise<Record<string, ChatAuthor>> {
+  if (!ids.length) return {};
+  const { data, error } = await sb().from('profiles').select('id, name, initials, color').in('id', ids);
+  fail("Couldn't look up who wrote in the chat", error);
+  return Object.fromEntries((data ?? []).map((p) => [p.id as string, { name: p.name as string, color: p.color as string, initials: (p.initials as string) || undefined }]));
+}
+
+export async function sendChatMessage(treeId: string, m: Pick<ChatMessage, 'id' | 'text' | 'personId'>): Promise<ChatMessage> {
+  const data = { text: m.text, ...(m.personId ? { personId: m.personId } : {}) };
+  const { data: row, error } = await sb().from('chat_messages').insert({ tree_id: treeId, id: m.id, data }).select(CHAT_COLS).single();
+  fail("Couldn't send the message", error);
+  return fromRow(row as ChatRow);
+}
+
+export async function editChatMessage(treeId: string, m: ChatMessage): Promise<ChatMessage> {
+  const { id, authorId: _a, createdAt: _c, author: _au, ...data } = m;
+  const { data: row, error } = await sb().from('chat_messages').update({ data }).eq('tree_id', treeId).eq('id', id).select(CHAT_COLS).single();
+  fail("Couldn't change the message", error);
+  return fromRow(row as ChatRow);
+}
+
+export async function deleteChatMessage(treeId: string, id: string): Promise<void> {
+  const { error } = await sb().from('chat_messages').delete().eq('tree_id', treeId).eq('id', id);
+  fail("Couldn't delete the message", error);
+}
+
+export async function setChatRead(treeId: string, userId: string, at: string): Promise<void> {
+  const { error } = await sb().from('chat_reads').upsert({ tree_id: treeId, user_id: userId, last_read_at: at }, { onConflict: 'tree_id,user_id' });
+  if (!noTable(error)) fail("Couldn't save that you've read the chat", error);
 }

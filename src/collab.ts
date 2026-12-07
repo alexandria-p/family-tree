@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { BinItem, Person, Relationship, SectionTemplate, Tree } from './types';
+import type { BinItem, ChatMessage, Person, Relationship, SectionTemplate, Tree } from './types';
 import { uid } from './model';
 import { supabase } from './supabase';
 
@@ -47,7 +47,9 @@ export type Op =
   /** Several people changed at once plus the board's section templates (template save/update). */
   | { type: 'bulk'; people: Person[]; templates: SectionTemplate[] }
   /** Recycle bin items added (`upsert`) or taken out (restored / deleted for good). */
-  | { type: 'bin'; upsert: BinItem[]; remove: string[] };
+  | { type: 'bin'; upsert: BinItem[]; remove: string[] }
+  /** Chat messages / card comments sent or edited (`upsert`) or deleted (already saved by the sender). */
+  | { type: 'chat'; upsert: ChatMessage[]; remove: string[] };
 
 type Message =
   | { kind: 'presence'; from: Me; state: PresenceState }
