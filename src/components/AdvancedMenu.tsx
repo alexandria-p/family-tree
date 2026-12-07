@@ -54,17 +54,18 @@ export function AdvancedMenu({
             <button
               key={it.label}
               role="menuitem"
+              title={it.hint}
               className={it.danger ? 'danger' : undefined}
               onClick={() => {
                 setOpen(false);
                 it.onClick();
               }}
             >
-              <span className="adv-icon">{it.icon}</span>
-              <span className="adv-text">
-                <span className="adv-label">{it.label}</span>
-                {it.hint && <span className="muted small adv-hint">{it.hint}</span>}
+              <span className="adv-icon" aria-hidden="true">
+                {it.icon}
               </span>
+              {it.label}
+              {it.hint && <small className="muted adv-hint">{it.hint}</small>}
             </button>
           ))}
         </div>

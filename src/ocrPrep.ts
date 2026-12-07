@@ -1,3 +1,4 @@
+import { freeCanvas } from './images';
 /**
  * Clean up a phone photo of an index card before reading it:
  *  1. find the card (a large, smooth, light area) and crop away the background — a textured carpet or
@@ -181,6 +182,8 @@ export async function prepareForOcr(photo: Blob, maxSide = 2000): Promise<Prepar
     }
     octx.putImageData(img, 0, 0);
     const image = await new Promise<Blob | null>((res) => out.toBlob(res, 'image/png'));
+    freeCanvas(canvas);
+    freeCanvas(out);
     if (!image) return null;
     return { image, scale, crop: { x: card.x / scale, y: card.y / scale, w: card.w / scale, h: card.h / scale } };
   } catch (e) {

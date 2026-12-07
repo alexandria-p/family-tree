@@ -24,6 +24,9 @@ import { loadHandwritingReader, READER_DOWNLOAD_MB, readerDownloadedHere, reader
 
 /** "Don't show this again" on the download notice (this device only: the download is per device too). */
 const WARNED_KEY = 'ft-handwriting-download-ok';
+/** Phones and tablets (and computers that say they have little memory). */
+const lowMemoryDevice = () =>
+  matchMedia('(pointer: coarse)').matches || ((navigator as { deviceMemory?: number }).deviceMemory ?? 8) < 4;
 const needsDownloadNotice = () => !readerDownloadedHere() && localStorage.getItem(WARNED_KEY) !== '1';
 
 type Step = 'download' | 'pick' | 'match' | 'check';
@@ -54,9 +57,12 @@ export function PhotoImportDialog({ onCreate, onClose }: { onCreate: (r: ParsedR
   const [step, setStep] = useState<Step>(() => (needsDownloadNotice() ? 'download' : 'pick'));
   const [dontShow, setDontShow] = useState(false);
   const reader = useSyncExternalStore(readerState.subscribe, readerState.get);
-  // start loading the reader while the photo is being chosen, unless the notice is still to be read
+  // Start loading the reader while the photo is being chosen, unless the notice is still to be read. Not on
+  // phones and tablets: they have far less memory, and with both readers loaded at once (this one and the
+  // first reader, which runs as soon as a photo is chosen) Safari runs out and the page crashes. There the
+  // reader loads after the first one has finished and been closed.
   useEffect(() => {
-    if (step !== 'download') loadHandwritingReader().catch(() => {});
+    if (step !== 'download' && !lowMemoryDevice()) loadHandwritingReader().catch(() => {});
   }, [step]);
   const acceptDownload = () => {
     if (dontShow) localStorage.setItem(WARNED_KEY, '1');
