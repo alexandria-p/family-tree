@@ -1,4 +1,5 @@
-import { hasDate, uid } from './model';
+import { formatDate, hasDate, uid } from './model';
+import { findDate } from './ocr';
 import type { CustomSection, FieldType, SectionField, SectionTemplate, TemplateField, Tree } from './types';
 
 /**
@@ -170,4 +171,67 @@ export function deleteTemplate(t: Tree, id: string) {
         delete s.templateId;
         (s.fields ?? []).forEach((f) => delete f.templateFieldId);
       }
+}
+
+const textual = (t: FieldType) => t === 'text' || t === 'paragraph';
+const holdsDoc = (t: FieldType) => t === 'photo' || t === 'attachment';
+const quote = (s: string) => `“${s.length > 60 ? s.slice(0, 57).trimEnd() + '…' : s}”`;
+const MONTH_WORD = /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?/gi;
+const DATE_FILLER = /\b(c|ca|circa|abt|about|approx|approximately|est|estimated|of|the|around)\b\.?/gi;
+
+export interface Retype {
+  /** What happens to what's entered, for the person to read ('' when nothing is entered or it stays as it is). */
+  note: string;
+  /** Something entered would be removed. */
+  lossy: boolean;
+  /** Change the field's type and convert what's entered. */
+  apply: (f: SectionField) => void;
+}
+
+/**
+ * Changing a field's input type: what's entered is converted where it can be (text ↔ date, short text ↔
+ * paragraph, photo ↔ attachment); anything that can't be shown in the new type is removed (and `lossy` says so,
+ * so the caller asks first). A document taken out of a field stays under Documents.
+ */
+export function retypeField(f: SectionField, to: FieldType, docName = 'The document'): Retype {
+  const setType = (x: SectionField) => void (x.type = to);
+  const text = f.text?.trim() ?? '';
+  const from = f.type;
+  if (from === to || (textual(from) && textual(to)) || (holdsDoc(from) && holdsDoc(to)))
+    return { note: '', lossy: false, apply: setType };
+  if (textual(from) && text) {
+    if (to === 'date') {
+      const d = findDate(text);
+      if (d) {
+        const rest = text.replace(/\d+(st|nd|rd|th)?/g, '').replace(MONTH_WORD, '').replace(DATE_FILLER, '').replace(/[\s.,/\\-]+/g, '');
+        return {
+          note: `${quote(text)} becomes the date ${formatDate(d)}.${rest ? ' The rest of the text is removed.' : ''}`,
+          lossy: !!rest,
+          apply: (x) => {
+            setType(x);
+            x.date = d;
+            delete x.text;
+          },
+        };
+      }
+      return { note: `${quote(text)} isn't a date, so it will be removed.`, lossy: true, apply: (x) => (setType(x), void delete x.text) };
+    }
+    return { note: `${quote(text)} will be removed: this type holds a photo or file, not text.`, lossy: true, apply: (x) => (setType(x), void delete x.text) };
+  }
+  if (from === 'date' && hasDate(f.date)) {
+    if (textual(to))
+      return {
+        note: `The date ${formatDate(f.date)} is kept, as text.`,
+        lossy: false,
+        apply: (x) => {
+          setType(x);
+          x.text = formatDate(x.date);
+          delete x.date;
+        },
+      };
+    return { note: `The date ${formatDate(f.date)} will be removed.`, lossy: true, apply: (x) => (setType(x), void delete x.date) };
+  }
+  if (holdsDoc(from) && f.docId)
+    return { note: `${quote(docName)} is taken out of this field. It stays under Documents.`, lossy: true, apply: (x) => (setType(x), void delete x.docId) };
+  return { note: '', lossy: false, apply: setType };
 }

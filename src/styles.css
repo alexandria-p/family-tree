@@ -434,10 +434,18 @@ button, .chip, summary, a { touch-action: manipulation; } /* no double-tap zoom 
 
 /* custom section fields */
 .custom-field { border-top: 1px dashed var(--line); padding-top: 8px; margin-top: 8px; }
-.custom-field-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.custom-field-head { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.custom-field-head .field-edit-btn { margin-left: auto; font-size: 13px; }
+/* a field's label/type/order being edited: a box like a document being edited */
+.custom-field.editing { background: #fffaf0; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px 10px; margin: 10px 0; }
+.custom-field.editing .row2 { margin-bottom: 4px; }
+.field-edit-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0 10px; }
+.field-edit-actions .spacer, .doc-actions .spacer { flex: 1; }
+.field-edit-actions .small-btn { padding: 4px 10px; }
+.retype-note { margin: 2px 0 6px; color: var(--muted); }
+.retype-note.lossy { color: #b3261e; font-weight: 600; }
+.draft-hint .link { margin-left: 4px; }
 .custom-field-label { font-weight: 600; font-size: 14px; }
-.field-label-input { flex: 1; min-width: 120px; width: auto; }
-.custom-field-head select { width: auto; }
 .small-btn { font-size: 14px; padding: 2px 6px; }
 .add-field { margin-top: 10px; }
 .attach-picker { display: flex; flex-direction: column; gap: 6px; }
@@ -482,8 +490,8 @@ button, .chip, summary, a { touch-action: manipulation; } /* no double-tap zoom 
 .doc .doc-actions .spacer { flex: 1; }
 .doc .doc-actions button.primary { margin: 0; }
 .unfinished-msg { display: none; margin: 0 0 6px; color: #c92a2a; font-size: 13px; font-weight: 600; }
-.doc.must-finish { outline: 2px solid #e03131; outline-offset: 4px; box-shadow: 0 0 0 7px rgba(224, 49, 49, 0.15); animation: must-finish-shake 0.4s; }
-.doc.must-finish .unfinished-msg { display: block; }
+.must-finish { outline: 2px solid #e03131; outline-offset: 4px; box-shadow: 0 0 0 7px rgba(224, 49, 49, 0.15); animation: must-finish-shake 0.4s; }
+.must-finish > .unfinished-msg, .doc.must-finish .unfinished-msg { display: block; }
 @keyframes must-finish-shake { 0%, 100% { transform: none; } 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
 
 /* "Are you sure?" dialog */

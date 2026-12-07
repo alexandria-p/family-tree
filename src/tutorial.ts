@@ -68,7 +68,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     body: [
       'Near the bottom of an open card, click "+ Add section". Choose "Blank section" or one of the board\'s templates (the advanced tutorial explains templates). Pick a title already used on the board, or type a new one. A new section is only kept once it has a title or a field. To remove a section, click ⋯ at its top right.',
       'Click "+ Add field" in a section to add a field: give it a label (for example "Regiment") and choose a type: short text, paragraph, date, photo, or attachment (a file).',
-      'For photo and attachment fields, choose a photo or document already on the card, or upload a new one. Click ✎ to rename, retype, reorder or remove a field.',
+      'For photo and attachment fields, choose a photo or document already on the card, or upload a new one. Click "✎ Edit" next to a field to rename it, change its type, move it up or down, or remove it. Nothing changes until you click Done; Cancel puts it back as it was. Changing the type keeps what\'s entered where it can (text with a date in it becomes a date); if something would be removed, it tells you and asks first. Finish (Done or Cancel) before closing the card.',
     ],
   },
   {

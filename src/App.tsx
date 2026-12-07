@@ -43,7 +43,7 @@ import type { EdgeRoute, ParentLink, Person, Relationship, Tree, Union } from '.
 import type { ParsedRecord } from './ocr';
 import { useIsTouch, useMediaQuery } from './useMedia';
 import { PersonCard, type PersonNode } from './components/PersonCard';
-import { DetailPanel, uploadFiles } from './components/DetailPanel';
+import { DetailPanel, hasUnfinishedEdit, uploadFiles } from './components/DetailPanel';
 import { RelationshipDialog } from './components/RelationshipDialog';
 import { PhotoImportDialog } from './components/PhotoImportDialog';
 import { ProfileDialog } from './components/ProfileDialog';
@@ -358,10 +358,9 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
     const onHide = () => document.visibilityState === 'hidden' && saveNow();
     document.addEventListener('visibilitychange', onHide);
     const warn = (e: BeforeUnloadEvent) => {
-      if (dirty.current) {
-        saveNow();
-        e.preventDefault();
-      }
+      if (dirty.current) saveNow();
+      // unsaved changes, or an edit on the open card that hasn't been finished (Done / Cancel)
+      if (dirty.current || hasUnfinishedEdit()) e.preventDefault();
     };
     window.addEventListener('beforeunload', warn);
     return () => {

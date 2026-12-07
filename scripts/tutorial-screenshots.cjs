@@ -168,8 +168,8 @@ async function capture() {
   // templates: rename a field in Arthur's section and click "Update template"
   const reg = mil.locator('.custom-field').filter({ has: page.locator('.custom-field-label:text-is("Regiment")') });
   await reg.locator('button[aria-label="Edit field"]').click();
-  await mil.locator('.field-label-input').fill('Regiment or ship');
-  await mil.locator('.custom-field-head button:has-text("Done")').click();
+  await mil.locator('.custom-field.editing input[aria-label="Field label"]').fill('Regiment or ship');
+  await mil.locator('.custom-field.editing button:has-text("Done")').click();
   await mil.locator('.section-menu .adv-menu > button').click();
   await mil.locator('.adv-menu-list button:has-text("Update template")').click();
   await page.waitForSelector('.tpl-apply');
