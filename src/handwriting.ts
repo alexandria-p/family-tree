@@ -266,5 +266,7 @@ export function cutRow(
   c.height = h;
   const ctx = c.getContext('2d', { willReadFrequently: true })!;
   ctx.drawImage(photo, sx, sy, sw, sh, 0, 0, w, h);
-  return { rgba: ctx.getImageData(0, 0, w, h).data, w, h };
+  const rgba = ctx.getImageData(0, 0, w, h).data;
+  c.width = c.height = 0; // free it now (Safari holds canvas memory for a while)
+  return { rgba, w, h };
 }

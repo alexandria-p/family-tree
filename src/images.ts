@@ -1,3 +1,9 @@
+/** Give a canvas's memory back now: Safari otherwise holds it for a while, and on a phone that adds up. */
+export function freeCanvas(c: HTMLCanvasElement) {
+  c.width = 0;
+  c.height = 0;
+}
+
 /**
  * Re-encode an uploaded image through a canvas. This:
  *  - strips EXIF metadata (GPS location, camera details)
@@ -19,6 +25,7 @@ export async function sanitizeUpload(file: File, maxDim = 2400): Promise<Blob> {
     bmp.close();
     const type = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
     const blob = await new Promise<Blob | null>((res) => canvas.toBlob(res, type, 0.88));
+    freeCanvas(canvas);
     return blob ?? file;
   } catch {
     return file; // browser can't decode (e.g. HEIC on some browsers) — keep original
