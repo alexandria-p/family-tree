@@ -288,6 +288,20 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
   }, []);
 
   // (re)connected: catch up with the database after a dropped connection, then send what others missed
+  // The tree was restored from a backup while open: what's here is out of date, so don't save any of it
+  // (that would undo the restore); say so and load the restored tree.
+  const restoredAway = useRef(false);
+  const onRestored = useCallback((backupFrom?: string) => {
+    if (restoredAway.current) return;
+    restoredAway.current = true;
+    dirty.current = false;
+    const when = backupFrom ? new Date(backupFrom).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '';
+    void tellUser(
+      'The family tree was restored from a backup',
+      `It's now as it was${when ? ` on ${when}` : ''}. Changes made since then (including any you hadn't saved) are not in it. The page will reload to show it.`,
+    ).then(() => window.location.reload());
+  }, []);
+
   const onConnected = useCallback(
     async (reconnect: boolean) => {
       if (!cloud) return;
@@ -322,6 +336,7 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
     treeId: cloud?.id,
     onConnected,
     unsavedOps,
+    onRestored,
   });
   sendOpRef.current = sendOp;
   useEffect(() => setChatPeers(peers), [peers]);
@@ -346,7 +361,7 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
   // ---------- autosave ----------
   const saving = useRef(false);
   const saveNow = useCallback(async (): Promise<boolean> => {
-    if (!treeRef.current || saving.current) return false;
+    if (!treeRef.current || saving.current || restoredAway.current) return false;
     if (!cloud) {
       // local demo: the whole tree in this browser
       if (!dirty.current) return true;
@@ -401,6 +416,7 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
     const warn = (e: BeforeUnloadEvent) => {
       if (dirty.current) saveNow();
       // unsaved changes, or an edit on the open card that hasn't been finished (Done / Cancel)
+      if (restoredAway.current) return;
       if (dirty.current || hasUnfinishedEdit()) e.preventDefault();
     };
     window.addEventListener('beforeunload', warn);

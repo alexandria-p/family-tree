@@ -21,7 +21,10 @@ create index chat_messages_comments_idx on public.chat_messages (tree_id, person
 create function public.touch_chat() returns trigger
 language plpgsql set search_path = '' as $$
 begin
-  if tg_op = 'INSERT' then
+  if tg_op = 'INSERT' and auth.uid() is null then
+    -- the restore script (service role, nobody signed in): keep the backed-up author and time
+    new.created_at := coalesce(new.created_at, now());
+  elsif tg_op = 'INSERT' then
     new.author_id := auth.uid();
     new.created_at := now();
   else

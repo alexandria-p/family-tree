@@ -55,7 +55,9 @@ type Message =
   | { kind: 'presence'; from: Me; state: PresenceState }
   | { kind: 'leave'; from: Me }
   | { kind: 'hello'; from: Me }
-  | { kind: 'op'; from: Me; op: Op; to?: string };
+  | { kind: 'op'; from: Me; op: Op; to?: string }
+  /** Sent by the restore script (scripts/ops/restore.mjs) after it put the tree back from a backup. */
+  | { kind: 'restored'; from: { id: string }; backupFrom?: string };
 
 export type LinkStatus = 'connecting' | 'live' | 'offline';
 
@@ -189,6 +191,8 @@ export interface CollabOptions {
   onConnected?: (reconnect: boolean) => Promise<void> | void;
   /** Live site: ops a newcomer needs from us — our edits that aren't saved to the database yet. */
   unsavedOps?: () => Op[];
+  /** The tree was just restored from a backup (what's in memory is out of date). */
+  onRestored?: (backupFrom?: string) => void;
 }
 
 export function useCollab(me: Me | null, onOp: (op: Op) => void, getSnapshot: () => Tree | null, opts: CollabOptions = {}) {
@@ -241,7 +245,9 @@ export function useCollab(me: Me | null, onOp: (op: Op) => void, getSnapshot: ()
     transport.current = t;
     t.onMessage((m) => {
       if (m.from.id === meId) return;
-      if (m.kind === 'presence') {
+      if (m.kind === 'restored') {
+        optsRef.current.onRestored?.(m.backupFrom);
+      } else if (m.kind === 'presence') {
         setPeers((ps) => ({ ...ps, [m.from.id]: { ...m.from, ...m.state, lastSeen: Date.now() } }));
       } else if (m.kind === 'leave') {
         setPeers((ps) => {

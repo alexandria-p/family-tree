@@ -27,8 +27,11 @@ import { gzipSync } from 'node:zlib';
 import { BACKUP_PREFIX, BACKUP_SUFFIX, backupsToPrune, isBackupName, dropbox, output, summary, supabase } from './lib.mjs';
 
 const started = new Date();
-const preDeploy = process.env.BACKUP_KIND === 'pre-deploy';
-const PRE_DEPLOY_FOLDER = '/pre-deploy';
+// 'pre-deploy' (before each deploy) or 'pre-restore' (before a restore from a backup): a copy of how things are,
+// in its own Dropbox folder, the last 30 kept, no clean-up. Otherwise the nightly backup.
+const KIND = ['pre-deploy', 'pre-restore'].includes(process.env.BACKUP_KIND) ? process.env.BACKUP_KIND : null;
+const preDeploy = !!KIND;
+const PRE_DEPLOY_FOLDER = `/${KIND}`;
 const PRE_DEPLOY_KEEP = 30;
 const db = supabase();
 const recipient = (process.env.BACKUP_AGE_RECIPIENT || '').trim(); // optional
@@ -214,16 +217,16 @@ if (!preDeploy) {
 
 // ---- 6. heartbeat
 const details = { file: name, bytes: body.length, encrypted: !!recipient, destination, ...totals, unusedDeleted: cleanup.deleted, unusedNoted: cleanup.noted, seconds: Math.round((Date.now() - started) / 1000) };
-await db.upsert('heartbeat', { source: preDeploy ? 'pre-deploy-backup' : 'nightly-backup', last_run: new Date().toISOString(), details });
+await db.upsert('heartbeat', { source: KIND ? `${KIND}-backup` : 'nightly-backup', last_run: new Date().toISOString(), details });
 
 const mb = (n) => (n / 1048576).toFixed(1) + ' MB';
 summary(
   [
-    `### ✅ ${preDeploy ? 'Pre-deploy backup' : 'Backup'} ${name}`,
+    `### ✅ ${KIND === 'pre-deploy' ? 'Pre-deploy backup' : KIND === 'pre-restore' ? 'Backup before restoring' : 'Backup'} ${name}`,
     '',
     `| | |`,
     `|---|---|`,
-    `| Saved to | ${destination === 'dropbox' ? `Dropbox (app folder${preDeploy ? ', pre-deploy' : ''})` : 'GitHub artifact (set up Dropbox to keep backups longer)'} |`,
+    `| Saved to | ${destination === 'dropbox' ? `Dropbox (app folder${KIND ? `, ${KIND}` : ''})` : 'GitHub artifact (set up Dropbox to keep backups longer)'} |`,
     `| Trees | ${totals.trees} |`,
     `| People | ${totals.people} |`,
     `| Relationships | ${totals.relationships} |`,

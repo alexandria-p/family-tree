@@ -212,5 +212,16 @@ select pg_temp.expect(not exists (select 1 from public.tree_members where tree_i
 reset role; set role service_role;
 insert into public.heartbeat (source, details) values ('test', '{"ok":true}');
 select pg_temp.expect((select count(*) from public.people) = 2, 'service role reads everything (backups)');
+-- restoring from a backup (nobody signed in): a chat message keeps its author and time
+select set_config('request.jwt.claim.sub', '', false);
+insert into public.chat_messages (tree_id, id, author_id, created_at, data)
+  values ('11111111-1111-1111-1111-111111111111', 'r1', '00000000-0000-0000-0000-00000000000b', '2025-05-05T10:00:00Z', '{"text":"Restored"}');
+select pg_temp.expect((select author_id from public.chat_messages where id = 'r1') = '00000000-0000-0000-0000-00000000000b'
+  and (select created_at from public.chat_messages where id = 'r1') = '2025-05-05T10:00:00Z', 'a restore keeps a message''s author and time');
+insert into public.chat_messages (tree_id, id, author_id, created_at, data)
+  values ('11111111-1111-1111-1111-111111111111', 'r1', '00000000-0000-0000-0000-00000000000b', '2025-05-05T10:00:00Z', '{"text":"Restored again"}')
+  on conflict (tree_id, id) do update set data = excluded.data;
+select pg_temp.expect((select data->>'text' from public.chat_messages where id = 'r1') = 'Restored again', 'restoring over an existing message works');
+delete from public.chat_messages where id = 'r1';
 reset role;
 select 'ALL RLS CHECKS PASSED' as result;
