@@ -173,7 +173,7 @@ const RELATION_WORDS: [RegExp, RelRole, Gender][] = [
   [/^(wife|wives)$/i, 'spouse', 'female'],
   [/^husbands?$/i, 'spouse', 'male'],
   [/^(spouse|married|married to)$/i, 'spouse', 'unknown'],
-  [/^partners?$/i, 'partner', 'unknown'],
+  [/^(partners?|fianc[ée]e?s?)$/i, 'partner', 'unknown'],
   [/^(mother|mum|mom)$/i, 'parent', 'female'],
   [/^(father|dad)$/i, 'parent', 'male'],
   [/^parents?$/i, 'parent', 'unknown'],
@@ -185,7 +185,9 @@ const RELATION_WORDS: [RegExp, RelRole, Gender][] = [
   [/^(siblings?)$/i, 'sibling', 'unknown'],
 ];
 export const relationOf = (title: string): { role: RelRole; gender: Gender } | null => {
-  for (const [re, role, gender] of RELATION_WORDS) if (re.test(title.trim())) return { role, gender };
+  // "Stepson", "Half-sister", "Twin brother" are still a son, a sister, a brother
+  const t = title.trim().replace(/^(step|half|twin)[\s-]*/i, '');
+  for (const [re, role, gender] of RELATION_WORDS) if (re.test(t)) return { role, gender };
   return null;
 };
 
@@ -306,6 +308,87 @@ const cleanName = (s: string) =>
 
 
 // ---------------------------------------------------------------------------
+// Relationship words on a row ("Wife: Emma Pagram", "SON - Tom", "Daughter of John Smith")
+
+/** Words for a relative, each with the section title it becomes (plurals stay plural so several names split). */
+const RELATIVE_WORDS: [string[], string][] = [
+  [['wife'], 'Wife'], [['wives'], 'Wives'],
+  [['husband'], 'Husband'], [['husbands'], 'Husbands'],
+  [['spouse', 'married'], 'Spouse'],
+  [['partner', 'fiance', 'fiancee', 'fiancé', 'fiancée'], 'Partner'], [['partners'], 'Partners'],
+  [['mother', 'mum', 'mom', 'mam', 'mama', 'mamma', 'mummy', 'mommy'], 'Mother'],
+  [['father', 'dad', 'papa', 'daddy'], 'Father'],
+  [['parent', 'parents'], 'Parents'],
+  [['son'], 'Son'], [['sons'], 'Sons'],
+  [['daughter'], 'Daughter'], [['daughters'], 'Daughters'],
+  [['child', 'kid'], 'Child'], [['children', 'kids', 'issue'], 'Children'],
+  [['sister'], 'Sister'], [['sisters'], 'Sisters'],
+  [['brother'], 'Brother'], [['brothers'], 'Brothers'],
+  [['sibling'], 'Sibling'], [['siblings'], 'Siblings'],
+];
+/** "X of / to <name>": the named person's relationship to this one is the other way round. */
+const OF_PHRASES: Record<string, string> = {
+  son: 'Parents', daughter: 'Parents', child: 'Parents', stepson: 'Parents', stepdaughter: 'Parents',
+  father: 'Children', mother: 'Children', parent: 'Children',
+  wife: 'Husband', widow: 'Husband', husband: 'Wife', widower: 'Wife', married: 'Spouse', spouse: 'Spouse',
+  brother: 'Siblings', sister: 'Siblings', sibling: 'Siblings',
+};
+/** Real words close to a relationship word ("Laughter" ≈ "Daughter", "Marked" ≈ "Married"): never read as one. */
+const NOT_RELATIVES = new Set(['wise', 'wire', 'wide', 'wine', 'wipe', 'wild', 'will', 'wish', 'with', 'wifi', 'hush', 'husbandry', 'marked', 'marries', 'marred', 'mailed', 'parted', 'patent', 'parental', 'partier', 'motor', 'smother', 'farther', 'feather', 'fathom', 'sitter', 'sifter', 'sisterly', 'brothel', 'brothy', 'broth', 'daughtery', 'chilled', 'chiller', 'siblingly', 'spruce', 'spouses', 'issued']);
+
+function editDistance(a: string, b: string): number {
+  if (Math.abs(a.length - b.length) > 2) return 3;
+  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prev = cur;
+  }
+  return prev[b.length];
+}
+
+/**
+ * The section title for a relationship word, allowing for a misread letter or two when `loose`
+ * ("Wite", "Husbnd", "Daugther"); only exact matches otherwise. Step-, half- and twin- are kept in the title.
+ */
+function relativeTitle(word: string, loose: boolean): string | null {
+  const w = word.toLowerCase().replace(/[’']/g, '');
+  const pre = w.match(/^(step|half|twin)-?/)?.[1] ?? '';
+  const core = w.slice(w.match(/^(step|half|twin)-?/)?.[0].length ?? 0);
+  const titled = (t: string) => (pre === 'step' ? 'Step' + t.toLowerCase() : pre === 'half' ? 'Half-' + t.toLowerCase() : pre === 'twin' ? 'Twin ' + t.toLowerCase() : t);
+  for (const [words, title] of RELATIVE_WORDS) if (words.includes(core)) return titled(title);
+  // a misread word: same first letter (readers rarely get that wrong), one letter off, two for long words
+  if (!loose || core.length < 4 || NOT_RELATIVES.has(core)) return null;
+  for (const [words, title] of RELATIVE_WORDS)
+    for (const x of words)
+      if (x.length >= 4 && x[0] === core[0] && editDistance(core, x) <= (x.length >= 8 ? 2 : 1)) return titled(title);
+  return null;
+}
+
+/**
+ * A row that starts with a relationship word: "Wife: Emma Pagram", "SON - Tom", "Husband John Price" (no colon:
+ * only the exact word), "Wite: Emma" (misread: only with a colon or dash after it), "Daughter of John Smith".
+ * `value` is what follows; it may be empty ("Children:" with the names on the rows below).
+ */
+export function relativeLabel(text: string): { title: string; value: string } | null {
+  const m = text.trim().match(/^(\p{L}[\p{L}’'-]{1,15})(?:\s+(of|to)(?![\p{L}]))?\s*([:;.,=~|\-–—]*)\s*(.*)$/u);
+  if (!m) return null;
+  const [, word, joiner, sep, rest] = m;
+  if (/\d/.test(rest.slice(0, 1))) return null; // "Son 1950"…: not a name after it
+  if (joiner) {
+    const t = OF_PHRASES[word.toLowerCase()] ?? (joiner.toLowerCase() === 'to' && /^married$/i.test(word) ? 'Spouse' : undefined);
+    return t && /[A-Za-z]/.test(rest) ? { title: t, value: rest.trim() } : null;
+  }
+  const hasSep = sep.length > 0;
+  // without a colon or dash, only an exact word followed by a name ("Wife Emma Pagram"); never a lone word
+  const title = relativeTitle(word, hasSep);
+  if (!title) return null;
+  if (!hasSep && !/^[A-Za-z(]/.test(rest)) return null;
+  if (!rest && !hasSep) return null;
+  return { title, value: rest.trim() };
+}
+
+// ---------------------------------------------------------------------------
 // Row → field matching
 
 /** Where a row's text goes. `section:<title>` puts it in a custom section with that title. */
@@ -392,8 +475,28 @@ export function autoAssign(rows: OcrRow[]): Record<string, Assignment> {
   };
   // labelled rows first
   let prevLabel: Assignment | null = null;
+  /** a relationship label with nothing after it ("Children:"): the next unlabelled row holds the names */
+  let waiting: Target | null = null;
   for (const r of rows) {
-    const a = fromLabel(r.text);
+    // a relationship word, in this reading or the other one ("Wife:" dropped by one reader but not the other)
+    const rel = relativeLabel(r.text) ?? (r.firstReading ? relativeLabel(r.firstReading) : null);
+    if (rel) {
+      const own = relativeLabel(r.text);
+      const value = own ? own.value : r.text.trim(); // the label came from the other reading: this one is just the name
+      out[r.id] = { target: `section:${rel.title}`, value };
+      waiting = value ? null : out[r.id].target;
+      prevLabel = out[r.id];
+      continue;
+    }
+    const a0 = fromLabel(r.text);
+    if (waiting && !a0) {
+      out[r.id] = { target: waiting, value: r.text.trim() };
+      waiting = null;
+      prevLabel = out[r.id];
+      continue;
+    }
+    waiting = null;
+    const a = a0;
     // "b. 1928" right under "Husband: John Price" is the husband's, not this person's
     if (a && (a.target === 'birth' || a.target === 'death' || a.target === 'knownAs') && prevLabel && prevLabel.target.startsWith('section:') && relationOf(prevLabel.target.slice(8)))
       out[r.id] = { target: prevLabel.target, value: r.text.trim() };

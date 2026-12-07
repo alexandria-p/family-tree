@@ -28,7 +28,7 @@ const WARNED_KEY = 'ft-handwriting-download-ok';
 const lowMemoryDevice = () =>
   matchMedia('(pointer: coarse)').matches || ((navigator as { deviceMemory?: number }).deviceMemory ?? 8) < 4;
 /** Relatives a row can be made into from its dropdown (each becomes a section of that title, which becomes their card). */
-const PEOPLE = ['Wife', 'Husband', 'Partner', 'Mother', 'Father', 'Son', 'Daughter', 'Child', 'Brother', 'Sister'];
+const PEOPLE = ['Wife', 'Husband', 'Spouse', 'Partner', 'Mother', 'Father', 'Parents', 'Son', 'Daughter', 'Child', 'Children', 'Brother', 'Sister'];
 const needsDownloadNotice = () => !readerDownloadedHere() && localStorage.getItem(WARNED_KEY) !== '1';
 
 type Step = 'download' | 'pick' | 'match' | 'check';
