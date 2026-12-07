@@ -47,3 +47,17 @@ export function GearIcon() {
     </svg>
   );
 }
+
+/** The tutorial button: an open book with a question mark above it. */
+export function TutorialIcon() {
+  return (
+    <svg className="icon-svg tutorial-icon" {...base}>
+      {/* question mark */}
+      <path d="M8.8 5.2a3.2 3.2 0 1 1 4.8 2.8c-1 .6-1.6 1.2-1.6 2.3v.6" />
+      <circle cx="12" cy="13.5" r="0.4" fill="currentColor" />
+      {/* open book */}
+      <path d="M12 17.2c-2.1-1.2-5-1.6-8.6-1.2l-1 4.4c3.8-.4 7.2.1 9.6 1.4 2.4-1.3 5.8-1.8 9.6-1.4l-1-4.4c-3.6-.4-6.5 0-8.6 1.2z" />
+      <path d="M12 17.2v4.6" />
+    </svg>
+  );
+}
