@@ -495,14 +495,15 @@ button.danger-solid:hover { background: #a61e1e; }
 /* Toolbar "Advanced" dropdown */
 .adv-menu { position: relative; display: inline-flex; }
 .adv-menu-list { position: absolute; top: calc(100% + 6px); left: 0; z-index: 50; min-width: 260px; background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px rgba(60, 40, 20, 0.15); padding: 6px; display: flex; flex-direction: column; }
-.adv-menu-list button { display: flex; gap: 10px; align-items: flex-start; text-align: left; border: 0; background: transparent; padding: 8px 10px; border-radius: 8px; font: inherit; cursor: pointer; }
+.adv-menu-list button {
+  /* icon | name, with the description (computers only) under the name; the name is plain text in the button so every browser draws it */
+  display: grid; grid-template-columns: 22px 1fr; column-gap: 10px; align-items: start; text-align: left;
+  border: 0; background: transparent; padding: 8px 10px; border-radius: 8px; font: inherit; font-weight: 600; cursor: pointer; color: var(--ink);
+}
+.adv-menu-list .adv-hint { grid-column: 2; display: block; font-weight: 400; font-size: 12px; }
 .adv-menu-list button:hover, .adv-menu-list button:focus-visible { background: #f6efe4; }
 .adv-menu-list.align-right { left: auto; right: 0; }
-.adv-menu-list button.danger .adv-label { color: #c92a2a; }
-.adv-menu-list .adv-label { display: block; font-weight: 600; }
-.adv-menu-list .adv-hint { display: block; }
-.adv-menu-list button { color: var(--ink); }
-.adv-text { display: flex; flex-direction: column; min-width: 0; }
+.adv-menu-list button.danger { color: #c92a2a; }
 /* touch screens: just the item's name (the longer description is for a mouse user's glance) */
 @media (pointer: coarse) { .adv-menu-list .adv-hint { display: none; } .adv-menu-list { min-width: 220px; } .adv-menu-list button { align-items: center; } }
 .adv-icon { width: 20px; text-align: center; }
