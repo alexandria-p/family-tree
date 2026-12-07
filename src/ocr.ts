@@ -201,9 +201,9 @@ export function parseRelatives(label: string, role: RelRole, gender: Gender, tex
   // one label per person: "Children: Tom and Ann" → Child, Child
   const single = label.replace(/^children$/i, 'Child').replace(/^(sons|daughters|brothers|sisters|parents|partners|husbands|siblings)$/i, (w) => w.slice(0, -1)).replace(/^wives$/i, 'Wife');
   const make = (nameText: string): Relative => {
-    const maiden = nameText.match(/\(?\s*n[ée]e\s+([^)]*)\)?/i);
+    const maiden = nameText.match(/\(?\s*n[eéèêë]{2}\s+([^)]*)\)?/i);
     const quoted = nameText.match(QUOTED_NICK);
-    const w = cleanName(nameText.replace(/\(?\s*n[ée]e\s+[^)]*\)?/i, '').replace(QUOTED_NICK, ' ').replace(/\(.*?\)/g, ' '));
+    const w = cleanName(nameText.replace(/\(?\s*n[eéèêë]{2}\s+[^)]*\)?/i, '').replace(QUOTED_NICK, ' ').replace(/\(.*?\)/g, ' '));
     return {
       label: single, role, gender,
       firstName: w.length > 1 ? w[0] : w[0] ?? '',
@@ -220,7 +220,7 @@ export function parseRelatives(label: string, role: RelRole, gender: Gender, tex
   const people = names.map(make);
   const one = people.length === 1 ? people[0] : null;
   for (const l of rest) {
-    const nee = l.match(/^\(?\s*n[ée]e\s+([^)]*)\)?$/i);
+    const nee = l.match(/^\(?\s*n[eéèêë]{2}\s+([^)]*)\)?$/i);
     const nick = l.match(KNOWN_AS_LINE) ?? l.match(QUOTED_ONLY);
     if (one && nick) {
       one.knownAs = cleanName(nick[1]).join(' ');
@@ -432,7 +432,7 @@ const LABELS: [RegExp, Target][] = [
   [/^middle\s*names?/i, 'middleName'],
   [/^(?:known\s+as|nick\s*names?|preferred\s+names?|called|a\.?k\.?a\.?)/i, 'knownAs'],
   [/^(?:surname|last\s*name|family\s*name)/i, 'surname'],
-  [/^(?:n[ée]e|maiden(?:\s*name)?)/i, 'maidenName'],
+  [/^(?:n[eéèêë]{2}(?![A-Za-zÀ-ÿ])|maiden(?:\s*name)?)/i, 'maidenName'],
   [/^(?:gender|sex)/i, 'gender'],
   [/^(?:born|birth|date of birth|dob|b\.)/i, 'birth'],
   [/^(?:died|death|date of death|dod|deceased|d\.)/i, 'death'],
@@ -459,7 +459,7 @@ const isGender = (t: string) => GENDER_RE.test(t.replace(/[^A-Za-z.]/g, ''));
 /** A single word that reads like an occupation: Geologist, Farmer, Tailor, Blacksmith, Seamstress… */
 const JOB_WORD = /^[A-Za-z]{4,}(ist|er|or|man|woman|maker|wright|smith|ian|ant|ent|ess|eer|ary|ic)$/i;
 /** "(née Lewis)" or any bracketed note on its own line (stray marks in front are ignored) */
-const FOLLOW_ON = /^[^A-Za-z(]{0,3}(\(.*\)?|n[ée]e\b.*)$/i;
+const FOLLOW_ON = /^[^A-Za-z(]{0,3}(\(.*\)?|n[eéèêë]{2}(?![A-Za-zÀ-ÿ]).*)$/i;
 
 /**
  * First pass at matching rows to fields.
@@ -505,7 +505,7 @@ export function autoAssign(rows: OcrRow[]): Record<string, Assignment> {
     if (a || !(FOLLOW_ON.test(r.text.trim()) || QUOTED_ONLY.test(r.text.trim()))) prevLabel = out[r.id] ?? a;
   }
   // the name: prefer a line of 2–4 words (a name) over a single word (often a job or a place)
-  const nameLike = (t: string) => !/\d/.test(t) && !isGender(t) && !/\bn[ée]e\b/i.test(t) && cleanName(t).length >= 1;
+  const nameLike = (t: string) => !/\d/.test(t) && !isGender(t) && !/\bn[eéèêë]{2}(?![A-Za-zÀ-ÿ])/i.test(t) && cleanName(t).length >= 1;
   if (!used.has('fullName') && !used.has('firstName') && !used.has('surname')) {
     const nameRow =
       rows.find((r) => !out[r.id] && nameLike(r.text) && cleanName(r.text).length >= 2 && cleanName(r.text).length <= 4) ??
@@ -524,8 +524,8 @@ export function autoAssign(rows: OcrRow[]): Record<string, Assignment> {
     if ((FOLLOW_ON.test(t) || QUOTED_ONLY.test(t)) && prev && prev.target.startsWith('section:')) out[r.id] = { target: prev.target, value: t.replace(/^[^A-Za-z("“”‘’']+/, '') };
     else if (QUOTED_ONLY.test(t) && !used.has('knownAs')) take(r.id, { target: 'knownAs', value: t.match(QUOTED_ONLY)![1] });
     else if (isGender(t) && !used.has('gender')) take(r.id, { target: 'gender', value: t.replace(/[^A-Za-z]/g, '') });
-    else if (/\bn[ée]e\b/i.test(t) && !used.has('maidenName'))
-      take(r.id, { target: 'maidenName', value: t.replace(/.*\bn[ée]e\b[\s:]*/i, '').replace(/[()]/g, '').trim() });
+    else if (/\bn[eéèêë]{2}(?![A-Za-zÀ-ÿ])/i.test(t) && !used.has('maidenName'))
+      take(r.id, { target: 'maidenName', value: t.replace(/.*\bn[eéèêë]{2}(?![A-Za-zÀ-ÿ])[\s:]*/i, '').replace(/[()]/g, '').trim() });
     else if (findDate(t) && /\d/.test(t)) {
       const target: Target = /\b(died|d\.|death|buried)/i.test(t) || used.has('birth') ? 'death' : 'birth';
       if (!used.has(target)) take(r.id, { target, value: t });
@@ -554,7 +554,7 @@ export function buildRecord(rows: OcrRow[], assign: Record<string, Assignment>):
     const name = q ? v.replace(quoted, ' ') : v;
     switch (a.target) {
       case 'fullName': {
-        const w = cleanName(name.replace(/\bn[ée]e\b.*$/i, '')).filter((x) => !/^(Mr|Mrs|Miss|Ms|Dr|Rev)$/i.test(x));
+        const w = cleanName(name.replace(/\bn[eéèêë]{2}(?![A-Za-zÀ-ÿ]).*$/i, '')).filter((x) => !/^(Mr|Mrs|Miss|Ms|Dr|Rev)$/i.test(x));
         if (w.length === 1) rec.surname = w[0];
         else if (w.length > 1) {
           rec.firstName = w[0];
