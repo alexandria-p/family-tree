@@ -13,7 +13,7 @@ const genderMark = { female: '♀', male: '♂', other: '⚥', unknown: '' } as 
 
 function PersonCardImpl({ id, selected }: NodeProps<PersonNode>) {
   const { tree, peers, openPersonId } = useBoard();
-  const { messages } = useChat();
+  const { messages, isUnread } = useChat();
   const p = tree.people[id];
   const own = p?.documents.find((d) => d.id === p.profileDocId);
   const shown = own && resolveDoc(tree, own); // may be a photo kept on another card
@@ -24,7 +24,9 @@ function PersonCardImpl({ id, selected }: NodeProps<PersonNode>) {
   const viewers = peers.filter((x) => x.openPersonId === id);
   const outline = viewers[0]?.color;
   const docCount = p.documents.length;
-  const comments = messages.filter((m) => m.personId === id).length;
+  const onCard = messages.filter((m) => m.personId === id);
+  const comments = onCard.length;
+  const newComments = onCard.filter(isUnread).length;
 
   return (
     <div
@@ -61,7 +63,7 @@ function PersonCardImpl({ id, selected }: NodeProps<PersonNode>) {
       {(docCount > 0 || comments > 0) && (
         <div className="card-badges">
           {comments > 0 && (
-            <span className="card-comment-count" title={`${comments} comment${comments > 1 ? 's' : ''}`}>
+            <span className={'card-comment-count' + (newComments ? ' has-new' : '')} title={`${comments} comment${comments > 1 ? 's' : ''}${newComments ? `, ${newComments} new` : ''}`}>
               <ChatIcon />
               <span>{comments}</span>
             </span>

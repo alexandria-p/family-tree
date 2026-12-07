@@ -234,17 +234,49 @@ const fromRow = (r: ChatRow): ChatMessage => ({ ...r.data, id: r.id, authorId: r
 /** The chat table arrives with a migration: until it has run, the chat is simply empty. */
 const noTable = (e: { message: string; code?: string } | null) => !!e && (e.code === 'PGRST205' || /Could not find the table/.test(e.message));
 const CHAT_COLS = 'id, author_id, created_at, data';
-export const CHAT_HISTORY = 500;
+/** Chat messages load this many at a time (older ones as you scroll up); comments on cards all load. */
+export const CHAT_PAGE = 100;
+const COMMENTS_MAX = 2000;
 
-/** The latest messages (oldest first), and when this person last read the chat. */
-export async function loadChat(treeId: string, userId: string): Promise<{ messages: ChatMessage[]; lastRead: string | null }> {
-  const [msgs, read] = await Promise.all([
-    sb().from('chat_messages').select(CHAT_COLS).eq('tree_id', treeId).order('created_at', { ascending: false }).limit(CHAT_HISTORY),
-    sb().from('chat_reads').select('last_read_at').eq('tree_id', treeId).eq('user_id', userId).maybeSingle(),
+export interface ChatLoad {
+  messages: ChatMessage[];
+  /** There are chat messages older than the ones loaded. */
+  hasOlder: boolean;
+  /** Everything up to this was read; plus the ids in `seen`. */
+  lastRead: string | null;
+  seen: string[];
+}
+
+/** The latest chat messages and every comment on a card (oldest first), and what this person has read. */
+export async function loadChat(treeId: string, userId: string): Promise<ChatLoad> {
+  const [chat, comments, read] = await Promise.all([
+    sb().from('chat_messages').select(CHAT_COLS).eq('tree_id', treeId).is('person_id', null).order('created_at', { ascending: false }).limit(CHAT_PAGE),
+    sb().from('chat_messages').select(CHAT_COLS).eq('tree_id', treeId).not('person_id', 'is', null).order('created_at', { ascending: false }).limit(COMMENTS_MAX),
+    sb().from('chat_reads').select('last_read_at, seen').eq('tree_id', treeId).eq('user_id', userId).maybeSingle(),
   ]);
-  if (noTable(msgs.error)) return { messages: [], lastRead: null };
-  fail("Couldn't load the chat", msgs.error);
-  return { messages: ((msgs.data ?? []) as ChatRow[]).map(fromRow).reverse(), lastRead: (read.data?.last_read_at as string | undefined) ?? null };
+  if (noTable(chat.error)) return { messages: [], hasOlder: false, lastRead: null, seen: [] };
+  fail("Couldn't load the chat", chat.error ?? comments.error);
+  const rows = [...((chat.data ?? []) as ChatRow[]), ...((comments.data ?? []) as ChatRow[])].map(fromRow);
+  return {
+    messages: rows.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id)),
+    hasOlder: (chat.data?.length ?? 0) === CHAT_PAGE,
+    lastRead: (read.data?.last_read_at as string | undefined) ?? null,
+    seen: Array.isArray(read.data?.seen) ? (read.data.seen as string[]) : [],
+  };
+}
+
+/** The chat messages just before `before` (oldest first), as you scroll up. */
+export async function loadOlderChat(treeId: string, before: string): Promise<{ messages: ChatMessage[]; hasOlder: boolean }> {
+  const { data, error } = await sb()
+    .from('chat_messages')
+    .select(CHAT_COLS)
+    .eq('tree_id', treeId)
+    .is('person_id', null)
+    .lt('created_at', before)
+    .order('created_at', { ascending: false })
+    .limit(CHAT_PAGE);
+  fail("Couldn't load earlier messages", error);
+  return { messages: ((data ?? []) as ChatRow[]).map(fromRow).reverse(), hasOlder: (data?.length ?? 0) === CHAT_PAGE };
 }
 
 /** Names and colours of the people who wrote messages (from their profiles, so nobody can post as someone else). */
@@ -274,7 +306,15 @@ export async function deleteChatMessage(treeId: string, id: string): Promise<voi
   fail("Couldn't delete the message", error);
 }
 
-export async function setChatRead(treeId: string, userId: string, at: string): Promise<void> {
-  const { error } = await sb().from('chat_reads').upsert({ tree_id: treeId, user_id: userId, last_read_at: at }, { onConflict: 'tree_id,user_id' });
+export async function setChatRead(treeId: string, userId: string, at: string | null, seen: string[]): Promise<void> {
+  const row = { tree_id: treeId, user_id: userId, seen, ...(at ? { last_read_at: at } : { last_read_at: new Date(0).toISOString() }) };
+  const { error } = await sb().from('chat_reads').upsert(row, { onConflict: 'tree_id,user_id' });
   if (!noTable(error)) fail("Couldn't save that you've read the chat", error);
+}
+
+/** Everyone who uses this tree (to @mention them): account id → name and colour. */
+export async function loadTreeUsers(treeId: string): Promise<Record<string, ChatAuthor>> {
+  const { data, error } = await sb().from('tree_members').select('user_id').eq('tree_id', treeId);
+  fail("Couldn't look up who uses the family tree", error);
+  return loadChatAuthors((data ?? []).map((m) => m.user_id as string));
 }

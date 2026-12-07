@@ -19,8 +19,11 @@ export interface BoardCtx {
   updateBoard: (fn: (t: Tree) => void) => void;
   replaceTree: (t: Tree) => void;
   updateRoute: (relId: string, patch: Partial<EdgeRoute>) => void;
-  /** Open a card (or close with null). Does nothing if the open card refuses to be left (unfinished edit). */
-  openPerson: (id: string | null) => void;
+  /**
+   * Open a card (or close with null); it replaces the chat, so only one side panel is ever open. Does nothing
+   * (returns false) if the open card or the chat refuses to be left (an unfinished edit).
+   */
+  openPerson: (id: string | null) => boolean;
   /** The open card registers a check that runs before it is closed / switched away from. */
   setLeaveGuard: (guard: (() => boolean) | null) => void;
   focusPerson: (id: string) => void;

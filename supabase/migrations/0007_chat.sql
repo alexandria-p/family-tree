@@ -8,11 +8,15 @@ create table public.chat_messages (
   author_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
   -- { text, personId?, editedAt? }
   data jsonb not null check (jsonb_typeof(data) = 'object' and pg_column_size(data) < 20000),
+  -- the card a comment is on (null: a chat message), so the chat can be loaded 100 at a time while all
+  -- comments are always there
+  person_id text generated always as (data ->> 'personId') stored,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   primary key (tree_id, id)
 );
 create index chat_messages_tree_created_idx on public.chat_messages (tree_id, created_at);
+create index chat_messages_comments_idx on public.chat_messages (tree_id, person_id) where person_id is not null;
 
 create function public.touch_chat() returns trigger
 language plpgsql set search_path = '' as $$
@@ -43,11 +47,14 @@ create policy "authors edit their own" on public.chat_messages for update to aut
 create policy "authors delete their own" on public.chat_messages for delete to authenticated
   using (public.is_tree_member(tree_id) and author_id = (select auth.uid()));
 
--- When each person last read the chat (for the unread count on the chat button). Your own row only.
+-- What each person has read (for the unread count on the chat button), your own row only: everything up to
+-- `last_read_at`, plus the ids of newer messages already seen (a message counts as read once it has been
+-- on screen, so later ones can be read before earlier ones).
 create table public.chat_reads (
   tree_id uuid not null references public.trees (id) on delete cascade,
   user_id uuid not null default auth.uid() references auth.users (id) on delete cascade,
   last_read_at timestamptz not null default now(),
+  seen jsonb not null default '[]' check (jsonb_typeof(seen) = 'array' and jsonb_array_length(seen) <= 500),
   primary key (tree_id, user_id)
 );
 

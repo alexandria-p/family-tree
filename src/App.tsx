@@ -17,7 +17,7 @@ import {
 import '@xyflow/react/dist/style.css';
 import './styles.css';
 
-import { loadMe, useCollab, type LinkStatus, type Me, type Op } from './collab';
+import { loadMe, useCollab, type LinkStatus, type Me, type Op, type Peer } from './collab';
 import { BoardContext, type BoardCtx, type RelDialogState } from './context';
 import {
   CARD_H,
@@ -42,7 +42,7 @@ import { LocalCardsOffer } from './components/LocalCardsOffer';
 import type { EdgeRoute, ParentLink, Person, Relationship, SectionTemplate, Tree, Union } from './types';
 import { mergeCardIn } from './merge';
 import { ChatContext, useChatState } from './chat';
-import { ChatButton, ChatPanel } from './components/ChatPanel';
+import { ChatButton, ChatPanel, chatCanClose } from './components/ChatPanel';
 import type { ParsedRecord } from './ocr';
 import { useIsTouch, useMediaQuery } from './useMedia';
 import { PersonCard, type PersonNode } from './components/PersonCard';
@@ -117,10 +117,14 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [tutorialOpen, setTutorialOpen] = useState(() => !localStorage.getItem(TUTORIAL_SEEN_KEY));
   const [chatOpen, setChatOpen] = useState(false);
+  const chatOpenRef = useRef(false);
+  chatOpenRef.current = chatOpen;
   const sendOpRef = useRef<(op: Op) => boolean>(() => false);
   // the chat: messages are saved the moment they're sent, then sent live (see chat.ts)
   const chatSend = useCallback((op: Op) => void sendOpRef.current(op), []);
-  const chat = useChatState({ cloud, me, send: chatSend });
+  // who's online (set below, once the live connection exists): in the local demo, they can be @mentioned
+  const [chatPeers, setChatPeers] = useState<Peer[]>([]);
+  const chat = useChatState({ cloud, me, peers: chatPeers, send: chatSend });
   const chatRemote = useRef(chat.applyRemote);
   chatRemote.current = chat.applyRemote;
   const chatReload = useRef(chat.reload);
@@ -320,6 +324,7 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
     unsavedOps,
   });
   sendOpRef.current = sendOp;
+  useEffect(() => setChatPeers(peers), [peers]);
 
   /** Send an edit to collaborators; if we're offline, remember what changed and send it on reconnect. */
   const share = useCallback(
@@ -584,6 +589,7 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
       const el = document.activeElement as HTMLElement | null;
       if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
       if (document.querySelector('.modal-backdrop')) return; // a dialog is open
+      if (el?.closest('.chat-panel, .card-comments')) return; // the chat and comments aren't part of undo
       e.preventDefault();
       undoRedo(redo ? 'redo' : 'undo');
     };
@@ -683,12 +689,18 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
   useEffect(() => void (openIdRef.current = openPersonId), [openPersonId]);
   const setLeaveGuard = useCallback((g: (() => boolean) | null) => void (leaveGuard.current = g), []);
   const openPerson = useCallback(
-    (id: string | null) => {
-      if (id === openIdRef.current) return;
-      if (openIdRef.current && leaveGuard.current && !leaveGuard.current()) return;
+    (id: string | null): boolean => {
+      if (id === openIdRef.current) return true;
+      if (openIdRef.current && leaveGuard.current && !leaveGuard.current()) return false;
+      // one side panel at a time: a card opening closes the chat
+      if (id && chatOpenRef.current) {
+        if (!chatCanClose()) return false;
+        setChatOpen(false);
+      }
       openIdRef.current = id;
       setOpenPersonId(id);
       updatePresence({ openPersonId: id, field: null });
+      return true;
     },
     [updatePresence],
   );
@@ -1113,7 +1125,13 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
           )}
 
           <Panel position="top-right" className="people-online" style={{ marginRight: openPersonId ? 440 : 15 }}>
-            <ChatButton onClick={() => setChatOpen((o) => !o)} />
+            <ChatButton
+              onClick={() => {
+                if (chatOpen) {
+                  if (chatCanClose()) setChatOpen(false);
+                } else if (openPerson(null)) setChatOpen(true); // one side panel at a time: the chat replaces the open card
+              }}
+            />
             {peers.map((p) => (
               <Avatar
                 key={p.id}
@@ -1164,7 +1182,7 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
 
       {cloud && !readOnly && <LocalCardsOffer />}
       {relDialog && <RelationshipDialog key={JSON.stringify(relDialog)} state={relDialog} onClose={() => setRelDialog(null)} />}
-      {chatOpen && <ChatPanel onClose={() => setChatOpen(false)} />}
+      {chatOpen && <ChatPanel onClose={() => chatCanClose() && setChatOpen(false)} />}
       {photoOpen && <PhotoImportDialog onCreate={createFromPhoto} onClose={() => setPhotoOpen(false)} />}
       <ConfirmHost />
       {templatesOpen && <TemplatesDialog onClose={() => setTemplatesOpen(false)} />}

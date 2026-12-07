@@ -172,9 +172,10 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     title: 'Chat and comments',
     image: 'chat.jpg',
     body: [
-      'Click "Chat" at the top right to talk to the family. Messages stay there, so you can see what people said while you were away, or leave a message for someone who isn\'t on yet. A red number on the button shows how many new messages you haven\'t read.',
-      'To comment on one person, open their card and use "Comments" near the bottom, for example a question or something to check. Comments also show in the chat with "About …" (tap it to open the card), and cards with comments show a small speech bubble and the number of comments.',
-      'You can change or delete your own messages and comments: click "Edit" or "Delete" under them. Deleting asks first.',
+      'Click "Chat" at the top right to talk to the family. Messages stay there, so you can see what people said while you were away, or leave a message for someone who isn\'t on yet. Scroll up for older messages. A red number on the button shows how many new messages you haven\'t seen yet; a message counts as read once it has been on your screen.',
+      'To comment on one person, open their card and click "Comments" near the bottom (it opens by itself when there are new comments), for example a question or something to check. Comments also show in the chat with "About …" (tap it to open the card at its comments), and cards with comments show a small speech bubble and the number of comments, in red when some are new to you.',
+      'Type @ to mention someone who uses the app, or a card: a list comes up and narrows as you type. Press Tab (or tap a name) to add the highlighted one. People are listed before cards. Someone you mention sees "@" on their chat button and the message highlighted; tapping a mentioned card opens it at its comments.',
+      'You can change or delete your own messages and comments: click "Edit" or "Delete" under them. Deleting asks first. The chat and an open card share the right of the screen: opening one closes the other.',
     ],
   },
   {
