@@ -14,6 +14,8 @@
 }
 * { box-sizing: border-box; }
 html, body, #root { margin: 0; height: 100%; background: var(--bg); }
+/* The page itself never scrolls (the map pans instead), so phone browsers can't slide the toolbar under their bars. */
+html, body { overflow: hidden; overscroll-behavior: none; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button {
   cursor: pointer; border: 1px solid var(--line); background: white; border-radius: 6px; padding: 5px 10px;
@@ -34,7 +36,7 @@ textarea { resize: vertical; }
 .muted { color: var(--muted); }
 .small { font-size: 12px; }
 .loading { display: grid; place-items: center; height: 100%; color: var(--muted); }
-.board { position: relative; width: 100vw; height: 100vh; overflow: hidden; }
+.board { position: relative; width: 100vw; height: 100vh; height: 100dvh; overflow: hidden; } /* dvh: the area actually visible between a phone browser's bars */
 
 /* ---------- toolbar & panels ---------- */
 .toolbar, .people-online, .legend {
@@ -484,7 +486,7 @@ button.danger-solid:hover { background: #a61e1e; }
 @media (pointer: coarse) { .icon-picker button { width: 44px; height: 44px; font-size: 22px; } }
 
 /* Sign-in / change password */
-.auth-screen { min-height: 100vh; display: grid; place-items: center; padding: 20px; background: var(--bg, #f3ede3); }
+.auth-screen { min-height: 100vh; min-height: 100dvh; overflow-y: auto; height: 100%; box-sizing: border-box; display: grid; place-items: center; padding: 20px; background: var(--bg, #f3ede3); }
 .auth-card { width: 100%; max-width: 400px; background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 28px; box-shadow: 0 10px 30px rgba(60, 40, 20, 0.12); display: flex; flex-direction: column; gap: 10px; }
 .auth-card h1 { margin: 0 0 4px; font-size: 22px; }
 .auth-brand { font-weight: 700; color: var(--accent); }
