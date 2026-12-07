@@ -215,7 +215,7 @@ export function ChatPanel({ onClose }: { onClose: () => void }) {
           );
         })}
       </div>
-      <div className="chat-body">
+      <div className="chat-main">
         <div
           className="chat-scroll"
           ref={scroller}
@@ -252,7 +252,7 @@ export function ChatPanel({ onClose }: { onClose: () => void }) {
       </div>
       {filter === 'comments' ? (
         <p className="chat-comments-hint muted">
-          To add a comment, open the card (click "About …" on a comment) and use Comments near the bottom.{' '}
+          To add a comment, open the card (click its name on a comment) and use Comments near the bottom.{' '}
           <button className="link" onClick={() => setFilter('all')}>
             Write in the chat
           </button>
@@ -418,7 +418,7 @@ function MessageItem({ m, inChat }: { m: ChatMessage; inChat?: boolean }) {
         </div>
         {inChat && m.personId && (
           <button className="chat-about" disabled={!person} onClick={() => person && openCardComments(openPerson, person.id)} title={person ? 'Open this card at its comments' : undefined}>
-            {person ? `About ${displayName(person)}` : 'About a card that was deleted'}
+            Comment on <span className="chat-about-name">{person ? displayName(person) : 'a card that was deleted'}</span>
           </button>
         )}
         {draft !== null ? (
