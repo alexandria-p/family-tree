@@ -169,6 +169,7 @@ button.add.section-add:disabled { opacity: 0.5; cursor: default; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip { border-radius: 14px; font-size: 13px; padding: 3px 10px; background: #faf6ee; }
 .chip-role { color: var(--muted); font-size: 11.5px; }
+.chip-date { display: block; color: var(--muted); font-size: 11px; text-align: left; }
 .chip-wrap { display: inline-flex; align-items: stretch; }
 .chip-wrap.has-actions .chip { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 .chip-act { padding: 0 8px; font-size: 12px; border-radius: 0; background: #faf6ee; margin-left: -1px; color: var(--muted); }

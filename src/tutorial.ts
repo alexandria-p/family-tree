@@ -46,7 +46,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     image: 'connect.jpg',
     body: [
       'Hover over a card to see its dots, then drag from a dot to another card. Choose the relationship: parent, married, unmarried couple, or partner.',
-      'Or open a card, go to "Marriages & relationships" and click "+ Add relationship".',
+      'Or open a card, go to "Immediate family" and click "+ Add relationship".',
       'For marriages you can add the marriage date and how it ended (divorced, separated, widowed) with a date. Click a line to edit it.',
     ],
     touch: 'Tap a card, go back to the tree, then tap one of its dots followed by a dot on the other card.',

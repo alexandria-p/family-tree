@@ -4,18 +4,16 @@ import { CARD_WARN_BYTES, LIMIT, MAX_FILE_MB, cardBytes, fileTooBig, sizeLabel }
 import { useBoard } from '../context';
 import { usePrefs } from '../prefs';
 import {
-  dateKey,
   displayName,
   formatDate,
   immediateFamily,
   isImage,
   lifespan,
   parentLinks,
-  unionTitle,
+  unionDates,
   unionsOf,
   otherSide,
   uid,
-  endReasonLabel,
   attachmentUses,
   attachmentFieldUses,
   personDocs,
@@ -264,7 +262,6 @@ export function DetailPanel({ personId, onClose }: { personId: string; onClose: 
           </details>
 
           <FamilySection person={p} />
-          <RelationshipsSection person={p} />
           <JobsSection person={p} up={up} />
           <CustomSections person={p} up={up} />
           {/* always the last section: every file on this card, wherever it's used */}
@@ -365,7 +362,9 @@ function FamilySection({ person }: { person: Person }) {
   return (
     <details open className="section">
       <summary>Immediate family</summary>
-      {groups.length === 0 && <p className="muted">No relationships yet. Drag from the dot on one card to another card to connect people.</p>}
+      {groups.length === 0 && (
+        <p className="muted">No family yet. Click "+ Add relationship", or drag from the dot on one card to another card.</p>
+      )}
       {groups.map((g) => (
         <div key={g.label} className="family-group">
           <h4>{g.label}</h4>
@@ -382,6 +381,7 @@ function FamilySection({ person }: { person: Person }) {
                     }}
                   >
                     <span className="chip-role">{role}</span> {displayName(tree.people[id])}
+                    {rel?.kind === 'union' && unionDates(rel) && <span className="chip-date">{unionDates(rel)}</span>}
                   </button>
                   {rel && (
                     <>
@@ -409,42 +409,6 @@ function FamilySection({ person }: { person: Person }) {
           </div>
         </div>
       ))}
-    </details>
-  );
-}
-
-function RelationshipsSection({ person }: { person: Person }) {
-  const { tree, openRelDialog } = useBoard();
-  const us = unionsOf(tree, person.id).sort((a, b) => dateKey(a.start) - dateKey(b.start));
-  const links = parentLinks(tree).filter((r) => r.childId === person.id || r.parentId === person.id);
-  return (
-    <details className="section">
-      <summary>Marriages & relationships</summary>
-      {us.map((u) => (
-        <button key={u.id} className="rel-row" onClick={() => openRelDialog({ mode: 'edit', relId: u.id })}>
-          <strong>{unionTitle(u)}</strong> — {displayName(tree.people[otherSide(u, person.id)])}
-          <div className="muted small">
-            {u.unionKind === 'married' ? 'Married' : 'From'}: {formatDate(u.start) || 'unknown'}
-            {u.endReason && (
-              <>
-                {' · '}
-                {endReasonLabel[u.endReason]}
-                {formatDate(u.end) && `: ${formatDate(u.end)}`}
-              </>
-            )}
-          </div>
-        </button>
-      ))}
-      {links.map((r) => (
-        <button key={r.id} className="rel-row" onClick={() => openRelDialog({ mode: 'edit', relId: r.id })}>
-          {r.childId === person.id ? (
-            <>Child of <strong>{displayName(tree.people[r.parentId])}</strong></>
-          ) : (
-            <>Parent of <strong>{displayName(tree.people[r.childId])}</strong></>
-          )}
-        </button>
-      ))}
-      {us.length === 0 && links.length === 0 && <p className="muted">None recorded.</p>}
       <button className="add" onClick={() => openRelDialog({ mode: 'create', aId: person.id })}>
         + Add relationship
       </button>

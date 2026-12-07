@@ -1,18 +1,16 @@
 import { useState, type ReactNode } from 'react';
 import { useBoard } from '../context';
 import {
-  dateKey,
   displayName,
   docIcon,
   docSections,
-  endReasonLabel,
   formatDate,
   immediateFamily,
   isImage,
   otherSide,
   personDocs,
   unionsOf,
-  unionTitle,
+  unionDates,
   viewFileId,
   type ShownDoc,
 } from '../model';
@@ -48,7 +46,7 @@ export function CardReadView({ person }: { person: Person }) {
     ['Died', formatDate(person.death)],
   ];
   const family = immediateFamily(tree, person.id);
-  const unions = unionsOf(tree, person.id).sort((a, b) => dateKey(a.start) - dateKey(b.start));
+  const unionWith = (other: string) => unionsOf(tree, person.id).find((u) => otherSide(u, person.id) === other);
   const jobs = person.jobs.filter((j) => j.title.trim());
   const sections = person.sections.filter((s) => s.title.trim() || s.text.trim() || (s.fields ?? []).some(filled));
 
@@ -84,33 +82,16 @@ export function CardReadView({ person }: { person: Person }) {
                   {g.people.map(({ id, role }) => (
                     <div key={id + role}>
                       {nameLink(id)} <span className="muted small">· {role}</span>
+                      {g.label === 'Spouses & partners' && (() => {
+                        const u = unionWith(id);
+                        return u && unionDates(u) ? <div className="muted small">{unionDates(u)}</div> : null;
+                      })()}
                     </div>
                   ))}
                 </dd>
               </div>
             ))}
           </dl>
-        </section>
-      )}
-
-      {unions.length > 0 && (
-        <section className="read-section">
-          <h3>Marriages & relationships</h3>
-          <ul className="read-list">
-            {unions.map((u) => (
-              <li key={u.id}>
-                <strong>{unionTitle(u)}</strong> — {nameLink(otherSide(u, person.id))}
-                <div className="muted small">
-                  {[
-                    formatDate(u.start) && `${u.unionKind === 'married' ? 'Married' : 'From'} ${formatDate(u.start)}`,
-                    u.endReason && `${endReasonLabel[u.endReason]}${formatDate(u.end) ? ` ${formatDate(u.end)}` : ''}`,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </div>
-              </li>
-            ))}
-          </ul>
         </section>
       )}
 
