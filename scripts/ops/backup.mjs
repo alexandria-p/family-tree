@@ -27,8 +27,11 @@ import { gzipSync } from 'node:zlib';
 import { BACKUP_PREFIX, BACKUP_SUFFIX, backupsToPrune, isBackupName, dropbox, output, summary, supabase } from './lib.mjs';
 
 const started = new Date();
-const preDeploy = process.env.BACKUP_KIND === 'pre-deploy';
-const PRE_DEPLOY_FOLDER = '/pre-deploy';
+// 'pre-deploy' (before each deploy) or 'pre-restore' (before a restore from a backup): a copy of how things are,
+// in its own Dropbox folder, the last 30 kept, no clean-up. Otherwise the nightly backup.
+const KIND = ['pre-deploy', 'pre-restore'].includes(process.env.BACKUP_KIND) ? process.env.BACKUP_KIND : null;
+const preDeploy = !!KIND;
+const PRE_DEPLOY_FOLDER = `/${KIND}`;
 const PRE_DEPLOY_KEEP = 30;
 const db = supabase();
 const recipient = (process.env.BACKUP_AGE_RECIPIENT || '').trim(); // optional
@@ -38,7 +41,7 @@ if (recipient && !/^age1[0-9a-z]{20,}$/.test(recipient)) throw new Error('BACKUP
 const trees = await db.rows('trees');
 const profiles = await db.rows('profiles');
 const out = { format: 'family-tree-backup', version: 1, createdAt: started.toISOString(), profiles, trees: [] };
-const totals = { trees: trees.length, people: 0, relationships: 0, templates: 0, files: 0, fileBytes: 0, missingFiles: 0 };
+const totals = { trees: trees.length, people: 0, relationships: 0, templates: 0, chat: 0, files: 0, fileBytes: 0, missingFiles: 0 };
 const fileUse = []; // per tree: files in this backup, and every string the tree's data contains
 
 /** Every string anywhere in a value (file ids are stored as strings in documents; scanning all of them means a
@@ -52,17 +55,20 @@ function strings(v, into = new Set()) {
 
 for (const t of trees) {
   const q = `tree_id=eq.${t.id}`;
-  const [people, rels, tpls, bin, members] = await Promise.all([
+  // Tables that arrive with a migration: the backup before that migration runs must still work,
+  // so a missing table counts as empty.
+  const orEmpty = (e) => {
+    if (/PGRST205|Could not find the table/.test(String(e?.message))) return [];
+    throw e;
+  };
+  const [people, rels, tpls, bin, members, chat, chatReads] = await Promise.all([
     db.rows('people', q),
     db.rows('relationships', q),
     db.rows('section_templates', q),
-    // The bin table arrives with a migration; the backup before that migration
-    // runs must still work, so a missing table counts as an empty bin.
-    db.rows('bin_items', q).catch((e) => {
-      if (/PGRST205|Could not find the table/.test(String(e?.message))) return [];
-      throw e;
-    }),
+    db.rows('bin_items', q).catch(orEmpty),
     db.rows('tree_members', q),
+    db.rows('chat_messages', q).catch(orEmpty),
+    db.rows('chat_reads', q).catch(orEmpty),
   ]);
   const files = {};
   for (const f of await db.listFiles(t.id)) {
@@ -80,11 +86,16 @@ for (const t of trees) {
   totals.people += people.length;
   totals.relationships += rels.length;
   totals.templates += tpls.length;
+  totals.chat += chat.length;
   out.trees.push({
     id: t.id,
     name: t.name,
     createdAt: t.created_at,
     members: members.map((m) => ({ userId: m.user_id, role: m.role })),
+    // The chat and card comments (not part of the tree itself, so not in the Import file below)
+    chat: chat.map((m) => ({ id: m.id, authorId: m.author_id, createdAt: m.created_at, ...m.data })),
+    // what each person had read (for the unread counts)
+    chatReads: chatReads.map((r) => ({ userId: r.user_id, lastReadAt: r.last_read_at, seen: r.seen ?? [] })),
     // Same shape as the app's Export file (src/storage.ts exportTree) → restorable with Import.
     export: {
       format: 'family-tree-export',
@@ -206,20 +217,21 @@ if (!preDeploy) {
 
 // ---- 6. heartbeat
 const details = { file: name, bytes: body.length, encrypted: !!recipient, destination, ...totals, unusedDeleted: cleanup.deleted, unusedNoted: cleanup.noted, seconds: Math.round((Date.now() - started) / 1000) };
-await db.upsert('heartbeat', { source: preDeploy ? 'pre-deploy-backup' : 'nightly-backup', last_run: new Date().toISOString(), details });
+await db.upsert('heartbeat', { source: KIND ? `${KIND}-backup` : 'nightly-backup', last_run: new Date().toISOString(), details });
 
 const mb = (n) => (n / 1048576).toFixed(1) + ' MB';
 summary(
   [
-    `### ✅ ${preDeploy ? 'Pre-deploy backup' : 'Backup'} ${name}`,
+    `### ✅ ${KIND === 'pre-deploy' ? 'Pre-deploy backup' : KIND === 'pre-restore' ? 'Backup before restoring' : 'Backup'} ${name}`,
     '',
     `| | |`,
     `|---|---|`,
-    `| Saved to | ${destination === 'dropbox' ? `Dropbox (app folder${preDeploy ? ', pre-deploy' : ''})` : 'GitHub artifact (set up Dropbox to keep backups longer)'} |`,
+    `| Saved to | ${destination === 'dropbox' ? `Dropbox (app folder${KIND ? `, ${KIND}` : ''})` : 'GitHub artifact (set up Dropbox to keep backups longer)'} |`,
     `| Trees | ${totals.trees} |`,
     `| People | ${totals.people} |`,
     `| Relationships | ${totals.relationships} |`,
     `| Templates | ${totals.templates} |`,
+    `| Chat messages & comments | ${totals.chat} |`,
     `| Files | ${totals.files} (${mb(totals.fileBytes)})${totals.missingFiles ? ` — ⚠️ ${totals.missingFiles} could not be downloaded` : ''} |`,
     `| Backup size | ${mb(body.length)}${recipient ? ' (encrypted)' : ''} |`,
     pruned.length ? `| Old backups removed | ${pruned.length} |` : '',

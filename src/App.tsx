@@ -17,7 +17,7 @@ import {
 import '@xyflow/react/dist/style.css';
 import './styles.css';
 
-import { loadMe, useCollab, type LinkStatus, type Me, type Op } from './collab';
+import { loadMe, useCollab, type LinkStatus, type Me, type Op, type Peer } from './collab';
 import { BoardContext, type BoardCtx, type RelDialogState } from './context';
 import {
   CARD_H,
@@ -39,7 +39,10 @@ import { backupNow, exportTree, flushRetiredFiles, importTree, retireFileIds, st
 import { applyDiff, applyList, diffList, diffTrees, isEmptyDiff, loadTree, saveDiff, type CloudTree } from './cloud';
 import { confirmAction, tellUser } from './components/ConfirmDialog';
 import { LocalCardsOffer } from './components/LocalCardsOffer';
-import type { EdgeRoute, ParentLink, Person, Relationship, Tree, Union } from './types';
+import type { EdgeRoute, ParentLink, Person, Relationship, SectionTemplate, Tree, Union } from './types';
+import { mergeCardIn } from './merge';
+import { ChatContext, useChatState } from './chat';
+import { ChatButton, ChatPanel, chatCanClose } from './components/ChatPanel';
 import type { ParsedRecord } from './ocr';
 import { useIsTouch, useMediaQuery } from './useMedia';
 import { PersonCard, type PersonNode } from './components/PersonCard';
@@ -113,6 +116,19 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
   // shown automatically the first time someone uses the app in this browser
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [tutorialOpen, setTutorialOpen] = useState(() => !localStorage.getItem(TUTORIAL_SEEN_KEY));
+  const [chatOpen, setChatOpen] = useState(false);
+  const chatOpenRef = useRef(false);
+  chatOpenRef.current = chatOpen;
+  const sendOpRef = useRef<(op: Op) => boolean>(() => false);
+  // the chat: messages are saved the moment they're sent, then sent live (see chat.ts)
+  const chatSend = useCallback((op: Op) => void sendOpRef.current(op), []);
+  // who's online (set below, once the live connection exists): in the local demo, they can be @mentioned
+  const [chatPeers, setChatPeers] = useState<Peer[]>([]);
+  const chat = useChatState({ cloud, me, peers: chatPeers, send: chatSend });
+  const chatRemote = useRef(chat.applyRemote);
+  chatRemote.current = chat.applyRemote;
+  const chatReload = useRef(chat.reload);
+  chatReload.current = chat.reload;
   const [nodes, setNodes] = useState<PersonNode[]>([]);
 
   /** Our own change: shown at once, saved by the next autosave. */
@@ -197,6 +213,30 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
     [cloud, commit],
   );
 
+  /**
+   * Cards changed by a collaborator. Live site: if we have unsaved changes to the same card, both sides'
+   * changes are merged part by part (see merge.ts), so different fields edited at the same time both stay.
+   * Their copy is what they save, so it becomes our saved baseline. `templates`: a template save/update,
+   * which only touches cards already on the board.
+   */
+  const applyPeople = useCallback(
+    (incoming: Person[], templates?: SectionTemplate[]) => {
+      const t = treeRef.current!;
+      const base = baseRef.current;
+      const only = templates ? incoming.filter((p) => t.people[p.id]) : incoming;
+      const people = { ...t.people };
+      for (const p of only) people[p.id] = cloud ? mergeCardIn(base.people[p.id], t.people[p.id], p) : p;
+      const next = { ...t, people, ...(templates ? { templates } : {}) };
+      treeRef.current = next;
+      setTreeState(next);
+      if (!cloud) return commit(next); // local demo: every tab saves the whole tree to the same browser storage
+      const bp = { ...base.people };
+      for (const p of only) bp[p.id] = p;
+      baseRef.current = { ...base, people: bp, ...(templates ? { templates } : {}) };
+    },
+    [cloud, commit],
+  );
+
   // ---------- remote changes from collaborators ----------
   const applyRemote = useCallback(
     (op: Op) => {
@@ -217,7 +257,7 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
         );
         return;
       }
-      if (op.type === 'person') return applyBoth((t) => ({ ...t, people: { ...t.people, [op.person.id]: op.person } }));
+      if (op.type === 'person') return applyPeople([op.person]);
       if (op.type === 'person-delete') {
         setOpenPersonId((o) => (o === op.id ? null : o));
         return applyBoth((t) => {
@@ -227,15 +267,11 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
       }
       if (op.type === 'rels')
         return applyBoth((t) => ({ ...t, relationships: applyList(t.relationships, { upsert: op.upsert, remove: op.remove }) }));
+      if (op.type === 'chat') return chatRemote.current(op);
       if (op.type === 'bin') return applyBoth((t) => ({ ...t, bin: applyList(t.bin ?? [], { upsert: op.upsert, remove: op.remove }) }));
-      if (op.type === 'bulk')
-        return applyBoth((t) => {
-          const people = { ...t.people };
-          op.people.forEach((p) => people[p.id] && (people[p.id] = p));
-          return { ...t, people, templates: op.templates };
-        });
+      if (op.type === 'bulk') return applyPeople(op.people, op.templates);
     },
-    [cloud, commit, applyBoth],
+    [cloud, commit, applyBoth, applyPeople],
   );
 
   /** Ops that bring someone up to date with what we've changed since the database last had it. */
@@ -252,18 +288,36 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
   }, []);
 
   // (re)connected: catch up with the database after a dropped connection, then send what others missed
-  const sendOpRef = useRef<(op: Op) => boolean>(() => false);
+  // The tree was restored from a backup while open: what's here is out of date, so don't save any of it
+  // (that would undo the restore); say so and load the restored tree.
+  const restoredAway = useRef(false);
+  const onRestored = useCallback((backupFrom?: string) => {
+    if (restoredAway.current) return;
+    restoredAway.current = true;
+    dirty.current = false;
+    const when = backupFrom ? new Date(backupFrom).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '';
+    void tellUser(
+      'The family tree was restored from a backup',
+      `It's now as it was${when ? ` on ${when}` : ''}. Changes made since then (including any you hadn't saved) are not in it. The page will reload to show it.`,
+    ).then(() => window.location.reload());
+  }, []);
+
   const onConnected = useCallback(
     async (reconnect: boolean) => {
       if (!cloud) return;
       if (reconnect) {
         const fresh = await loadTree(cloud.id);
-        const mine = diffTrees(baseRef.current, treeRef.current!); // our unsaved edits, kept on top
+        const old = baseRef.current;
+        const mine = diffTrees(old, treeRef.current!); // our unsaved edits, kept on top
         baseRef.current = fresh;
+        // our unsaved changes to a card someone else also changed meanwhile are merged with theirs
         const next = applyDiff(fresh, mine);
+        for (const p of mine.people.upsert)
+          if (fresh.people[p.id]) next.people[p.id] = mergeCardIn(old.people[p.id], p, fresh.people[p.id]);
         treeRef.current = next;
         setTreeState(next);
         setOpenPersonId((o) => (o && next.people[o] ? o : null));
+        void chatReload.current(); // messages sent while we were away
       }
       const u = unsent.current;
       unsent.current = { people: new Set(), rels: new Set(), templates: false, bin: new Set() };
@@ -282,8 +336,10 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
     treeId: cloud?.id,
     onConnected,
     unsavedOps,
+    onRestored,
   });
   sendOpRef.current = sendOp;
+  useEffect(() => setChatPeers(peers), [peers]);
 
   /** Send an edit to collaborators; if we're offline, remember what changed and send it on reconnect. */
   const share = useCallback(
@@ -305,7 +361,7 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
   // ---------- autosave ----------
   const saving = useRef(false);
   const saveNow = useCallback(async (): Promise<boolean> => {
-    if (!treeRef.current || saving.current) return false;
+    if (!treeRef.current || saving.current || restoredAway.current) return false;
     if (!cloud) {
       // local demo: the whole tree in this browser
       if (!dirty.current) return true;
@@ -360,6 +416,7 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
     const warn = (e: BeforeUnloadEvent) => {
       if (dirty.current) saveNow();
       // unsaved changes, or an edit on the open card that hasn't been finished (Done / Cancel)
+      if (restoredAway.current) return;
       if (dirty.current || hasUnfinishedEdit()) e.preventDefault();
     };
     window.addEventListener('beforeunload', warn);
@@ -548,6 +605,7 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
       const el = document.activeElement as HTMLElement | null;
       if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
       if (document.querySelector('.modal-backdrop')) return; // a dialog is open
+      if (el?.closest('.chat-panel, .card-comments')) return; // the chat and comments aren't part of undo
       e.preventDefault();
       undoRedo(redo ? 'redo' : 'undo');
     };
@@ -647,12 +705,18 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
   useEffect(() => void (openIdRef.current = openPersonId), [openPersonId]);
   const setLeaveGuard = useCallback((g: (() => boolean) | null) => void (leaveGuard.current = g), []);
   const openPerson = useCallback(
-    (id: string | null) => {
-      if (id === openIdRef.current) return;
-      if (openIdRef.current && leaveGuard.current && !leaveGuard.current()) return;
+    (id: string | null): boolean => {
+      if (id === openIdRef.current) return true;
+      if (openIdRef.current && leaveGuard.current && !leaveGuard.current()) return false;
+      // one side panel at a time: a card opening closes the chat
+      if (id && chatOpenRef.current) {
+        if (!chatCanClose()) return false;
+        setChatOpen(false);
+      }
       openIdRef.current = id;
       setOpenPersonId(id);
       updatePresence({ openPersonId: id, field: null });
+      return true;
     },
     [updatePresence],
   );
@@ -982,6 +1046,7 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
 
   return (
     <BoardContext.Provider value={ctx}>
+      <ChatContext.Provider value={chat.state}>
       <div
         className={'board' + (isTouch ? ' touch' : '') + (openPersonId ? ' has-panel' : '')}
         onPointerMove={(e) => updatePresence({ cursor: rf.screenToFlowPosition({ x: e.clientX, y: e.clientY }) })}
@@ -1076,6 +1141,13 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
           )}
 
           <Panel position="top-right" className="people-online" style={{ marginRight: openPersonId ? 440 : 15 }}>
+            <ChatButton
+              onClick={() => {
+                if (chatOpen) {
+                  if (chatCanClose()) setChatOpen(false);
+                } else if (openPerson(null)) setChatOpen(true); // one side panel at a time: the chat replaces the open card
+              }}
+            />
             {peers.map((p) => (
               <Avatar
                 key={p.id}
@@ -1126,6 +1198,7 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
 
       {cloud && !readOnly && <LocalCardsOffer />}
       {relDialog && <RelationshipDialog key={JSON.stringify(relDialog)} state={relDialog} onClose={() => setRelDialog(null)} />}
+      {chatOpen && <ChatPanel onClose={() => chatCanClose() && setChatOpen(false)} />}
       {photoOpen && <PhotoImportDialog onCreate={createFromPhoto} onClose={() => setPhotoOpen(false)} />}
       <ConfirmHost />
       {templatesOpen && <TemplatesDialog onClose={() => setTemplatesOpen(false)} />}
@@ -1159,6 +1232,7 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
           onClose={() => setEditingProfile(false)}
         />
       )}
+      </ChatContext.Provider>
     </BoardContext.Provider>
   );
 }

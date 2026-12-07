@@ -23,7 +23,7 @@ export function supabase() {
   }
 
   // A stable sort for paging, by each table's primary key (supabase/migrations/0001_init.sql).
-  const ORDER = { trees: 'created_at,id', tree_members: 'tree_id,user_id', heartbeat: 'source', orphan_files: 'path' };
+  const ORDER = { trees: 'created_at,id', tree_members: 'tree_id,user_id', heartbeat: 'source', orphan_files: 'path', chat_reads: 'tree_id,user_id' };
   return {
     url,
     /** Every row of a table (paged), optionally filtered with a PostgREST query string. */
@@ -74,6 +74,42 @@ export function supabase() {
           method: 'DELETE',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ prefixes: paths.slice(i, i + 100) }),
+        });
+      }
+    },
+    /** Put a file in the bucket (replacing one at the same path). */
+    async uploadFile(path, bytes, type) {
+      await req(`/storage/v1/object/${BUCKET}/${path.split('/').map(encodeURIComponent).join('/')}`, {
+        method: 'POST',
+        headers: { 'Content-Type': type || 'application/octet-stream', 'x-upsert': 'true' },
+        body: bytes,
+      });
+    },
+    /** Send a message to everyone with the app open on a (private) Realtime channel, as the app's own messages. */
+    async broadcast(topic, payload) {
+      await req('/realtime/v1/api/broadcast', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ messages: [{ topic, event: 'm', payload, private: true }] }),
+      });
+    },
+    /** Ids of every sign-in account (to restore only rows whose people still have an account). */
+    async userIds() {
+      const ids = new Set();
+      for (let page = 1; ; page++) {
+        const res = await req(`/auth/v1/admin/users?page=${page}&per_page=1000`);
+        const { users = [] } = await res.json();
+        users.forEach((u) => ids.add(u.id));
+        if (users.length < 1000) return ids;
+      }
+    },
+    /** Upsert many rows (in batches), by the table's primary key. */
+    async upsertMany(table, rows, onConflict) {
+      for (let i = 0; i < rows.length; i += 200) {
+        await req(`/rest/v1/${table}${onConflict ? `?on_conflict=${onConflict}` : ''}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates,return=minimal' },
+          body: JSON.stringify(rows.slice(i, i + 200)),
         });
       }
     },
@@ -148,6 +184,12 @@ export async function dropbox() {
       return out.filter((e) => e['.tag'] === 'file');
     },
     delete: (path) => api('files/delete_v2', { path }),
+    /** A file's bytes. */
+    async download(path) {
+      const res = await fetch('https://content.dropboxapi.com/2/files/download', { method: 'POST', headers: { ...auth, 'Dropbox-API-Arg': JSON.stringify({ path }) } });
+      if (!res.ok) throw new Error(`Dropbox files/download: ${res.status} ${await res.text()}`);
+      return Buffer.from(await res.arrayBuffer());
+    },
   };
 }
 

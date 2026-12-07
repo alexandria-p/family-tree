@@ -1,0 +1,86 @@
+name: Restore from backup
+
+# Puts the app back to how it was in a backup: every tree's cards, lines, templates, recycle bin, members, files,
+# chat and card comments, plus people's names, colours and preferences.
+#   1. Run it with "Preview" (the default): it lists the backups and shows what restoring one would change.
+#   2. Run it again with "Restore" and type RESTORE: it first backs up how things are now (Dropbox folder
+#      pre-restore, so a restore can be undone the same way), then restores, and open apps reload.
+# Details: docs/SUPABASE_SETUP.md in alexandria-p/family-tree-private.
+on:
+  workflow_dispatch:
+    inputs:
+      backup:
+        description: 'Which backup: "latest" (last night''s), or a backup''s name from the list a Preview shows'
+        default: latest
+        required: true
+      action:
+        description: 'Preview changes nothing; Restore replaces the app''s data with the backup'
+        type: choice
+        options:
+          - Preview
+          - Restore
+        default: Preview
+      confirm:
+        description: 'To restore, type RESTORE'
+        required: false
+
+permissions:
+  contents: read
+  actions: read # backups kept as GitHub artifacts (before Dropbox is set up)
+
+concurrency:
+  group: backup # never at the same time as a backup
+  cancel-in-progress: false
+
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    environment: Production # secrets live here; only the main branch may use them
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Stop if "RESTORE" wasn't typed
+        if: inputs.action == 'Restore' && inputs.confirm != 'RESTORE'
+        run: |
+          echo '### ❌ Not restored' >> "$GITHUB_STEP_SUMMARY"
+          echo 'To restore, type **RESTORE** in the "confirm" box. Nothing was changed.' >> "$GITHUB_STEP_SUMMARY"
+          exit 1
+      - name: Install age (only for encrypted backups)
+        if: vars.BACKUP_AGE_RECIPIENT != '' || endsWith(inputs.backup, '.age')
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq age
+      - name: Back up how things are now (so this restore can be undone)
+        if: inputs.action == 'Restore'
+        id: backup
+        run: node scripts/ops/backup.mjs
+        env:
+          BACKUP_KIND: pre-restore
+          SUPABASE_URL: ${{ vars.SUPABASE_URL || secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          BACKUP_AGE_RECIPIENT: ${{ vars.BACKUP_AGE_RECIPIENT }} # optional
+          DROPBOX_APP_KEY: ${{ secrets.DROPBOX_APP_KEY }}
+          DROPBOX_APP_SECRET: ${{ secrets.DROPBOX_APP_SECRET }}
+          DROPBOX_REFRESH_TOKEN: ${{ secrets.DROPBOX_REFRESH_TOKEN }}
+      - name: Keep that backup as an artifact (until Dropbox is set up)
+        if: always() && steps.backup.outputs.destination == 'artifact'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.backup.outputs.file }}
+          path: backup-out/
+          retention-days: 14
+          if-no-files-found: error
+      - name: ${{ inputs.action == 'Restore' && 'Restore' || 'Preview (changes nothing)' }}
+        run: node scripts/ops/restore.mjs
+        env:
+          RESTORE_FROM: ${{ inputs.backup }}
+          RESTORE_MODE: ${{ inputs.action }}
+          RESTORE_CONFIRM: ${{ inputs.confirm }}
+          BACKUP_AGE_IDENTITY: ${{ secrets.BACKUP_AGE_IDENTITY }} # only for encrypted backups
+          SUPABASE_URL: ${{ vars.SUPABASE_URL || secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          DROPBOX_APP_KEY: ${{ secrets.DROPBOX_APP_KEY }}
+          DROPBOX_APP_SECRET: ${{ secrets.DROPBOX_APP_SECRET }}
+          DROPBOX_REFRESH_TOKEN: ${{ secrets.DROPBOX_REFRESH_TOKEN }}
+          GITHUB_TOKEN: ${{ github.token }}

@@ -1,0 +1,446 @@
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
+import { useChat } from '../chat';
+import { useBoard } from '../context';
+import { LIMIT } from '../limits';
+import { displayName } from '../model';
+import type { ChatMessage, Person } from '../types';
+import { confirmAction, tellUser } from './ConfirmDialog';
+import { ChatIcon } from './Icons';
+import { mentionsUser, parseMessage, toEditable, toStored } from '../mentions';
+import { emptyDraft, MentionInput, type MentionDraft } from './MentionInput';
+import { Avatar } from './Presence';
+import { useIsTouch } from '../useMedia';
+
+const DAY = 86_400_000;
+const startOfDay = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+function dayLabel(iso: string): string {
+  const d = new Date(iso);
+  const diff = Math.round((startOfDay(new Date()) - startOfDay(d)) / DAY);
+  if (diff === 0) return 'Today';
+  if (diff === 1) return 'Yesterday';
+  return d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', ...(d.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) });
+}
+const timeLabel = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+/** "3 Dec, 1:37 pm" (with the year if it isn't this year): next to the name in a card's comments, which have no day headings. */
+const dateTimeLabel = (iso: string) => {
+  const d = new Date(iso);
+  const date = d.toLocaleDateString(undefined, { day: 'numeric', month: 'short', ...(d.getFullYear() !== new Date().getFullYear() ? { year: 'numeric' } : {}) });
+  return `${date}, ${timeLabel(iso)}`;
+};
+
+/** The chat button for the top right: a speech bubble with a red count of unread messages. */
+export function ChatButton({ onClick }: { onClick: () => void }) {
+  const { unread, unreadMentions } = useChat();
+  const n = unread > 99 ? '99+' : String(unread);
+  const about = unreadMentions ? ` (${unreadMentions === 1 ? 'one mentions' : `${unreadMentions} mention`} you)` : '';
+  return (
+    <button
+      className="chat-btn"
+      onClick={onClick}
+      title={unread ? `Chat: ${n} new message${unread === 1 ? '' : 's'}${about}` : 'Chat'}
+      aria-label={unread ? `Chat, ${n} unread${about}` : 'Chat'}
+    >
+      <ChatIcon />
+      <span className="label">Chat</span>
+      {unread > 0 && (
+        <span className={'chat-badge' + (unreadMentions ? ' at-me' : '')}>
+          {unreadMentions ? '@' : ''}
+          {n}
+        </span>
+      )}
+    </button>
+  );
+}
+
+/** A message being edited, in the chat or on a card, keeps the chat / card from closing until it's saved or cancelled. */
+export function chatCanClose(): boolean {
+  const el = document.querySelector<HTMLElement>('.chat-panel .chat-msg.editing');
+  if (!el) return true;
+  el.classList.remove('must-finish');
+  void el.offsetWidth; // restart the shake animation
+  el.classList.add('must-finish');
+  el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  return false;
+}
+
+// ---- open a card at its comments (from a card link in a message)
+let commentsWanted: string | null = null;
+const COMMENTS_EVENT = 'ft-show-comments';
+/** Open this card with its comments expanded and scrolled to. */
+export function openCardComments(openPerson: (id: string) => boolean, id: string) {
+  commentsWanted = id;
+  if (!openPerson(id)) commentsWanted = null;
+  else window.dispatchEvent(new CustomEvent(COMMENTS_EVENT, { detail: id })); // already open: still scroll there
+}
+
+/** Comments shown on a card before "Show N earlier comments". */
+const COMMENTS_SHOWN = 5;
+/** …and how many more each click on it shows. */
+const COMMENTS_MORE = 20;
+
+// what's been typed but not sent (kept when the chat or the card is closed): '' = the chat, else a card id
+const drafts = new Map<string, MentionDraft>();
+
+/** The chat, as a panel on the right (the whole screen on phones). */
+export function ChatPanel({ onClose }: { onClose: () => void }) {
+  const chat = useChat();
+  // which messages were new when the chat was opened (where "New" goes)
+  const [newIds] = useState(() => new Set(chat.messages.filter(chat.isUnread).map((m) => m.id)));
+  const shown = chat.chatFrom ? chat.messages.filter((m) => m.createdAt >= chat.chatFrom!) : chat.messages;
+  const scroller = useRef<HTMLDivElement>(null);
+  const atBottom = useRef(true);
+  const placed = useRef(false);
+  // before older messages are put in above: how far from the bottom we were, to stay put
+  const keepFromBottom = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    if (!placed.current) {
+      // opening: at the first new message, else at the end
+      placed.current = true;
+      const first = shown.find((m) => newIds.has(m.id));
+      const at = first && el.querySelector<HTMLElement>(`[data-msg="${CSS.escape(first.id)}"]`);
+      if (at) {
+        el.scrollTop = at.offsetTop - el.offsetTop - 40;
+        atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+      } else el.scrollTop = el.scrollHeight;
+    } else if (keepFromBottom.current !== null) {
+      el.scrollTop = el.scrollHeight - keepFromBottom.current;
+      keepFromBottom.current = null;
+    } else if (atBottom.current) el.scrollTop = el.scrollHeight;
+  }, [shown.length, chat.messages]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // scrolled to the top: load the 100 before
+  const older = useRef<HTMLDivElement>(null);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const loadOlder = async () => {
+    const el = scroller.current;
+    if (!el || loadingOlder || !chat.hasOlder) return;
+    setLoadingOlder(true);
+    keepFromBottom.current = el.scrollHeight - el.scrollTop;
+    await chat.loadOlder();
+    setLoadingOlder(false);
+  };
+  useEffect(() => {
+    const el = older.current;
+    if (!el || !placed.current) return;
+    const io = new IntersectionObserver((e) => e[0].isIntersecting && void loadOlder(), { root: scroller.current, rootMargin: '200px 0px 0px 0px' });
+    io.observe(el);
+    return () => io.disconnect();
+  }); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    const esc = (e: globalThis.KeyboardEvent) => e.key === 'Escape' && !document.querySelector('.confirm-backdrop') && onClose();
+    window.addEventListener('keydown', esc);
+    return () => window.removeEventListener('keydown', esc);
+  }, [onClose]);
+
+  return (
+    <aside className="chat-panel" aria-label="Chat" tabIndex={-1}>
+      <header className="chat-head">
+        <h2>
+          <ChatIcon /> Chat
+        </h2>
+        <button className="icon close-btn" onClick={onClose} aria-label="Close chat">
+          <span className="close-x">✕</span>
+          <span className="close-back">← Back to tree</span>
+        </button>
+      </header>
+      <div
+        className="chat-scroll"
+        ref={scroller}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+        }}
+      >
+        {chat.hasOlder && (
+          <div className="chat-older" ref={older}>
+            <button className="link" onClick={() => void loadOlder()} disabled={loadingOlder}>
+              {loadingOlder ? 'Loading earlier messages…' : 'Show earlier messages'}
+            </button>
+          </div>
+        )}
+        {shown.length ? (
+          <MessageList messages={shown} newIds={newIds} inChat />
+        ) : (
+          <p className="muted chat-empty">
+            No messages yet. Messages stay here, so people can catch up next time they're on, and comments on cards show here
+            too. Type @ to mention someone or a card.
+          </p>
+        )}
+      </div>
+      <Composer placeholder="Write a message…" />
+    </aside>
+  );
+}
+
+/** Comments on one card, at the bottom of its panel: closed, unless some are new to you. */
+export function CardComments({ person }: { person: Person }) {
+  const chat = useChat();
+  const list = chat.messages.filter((m) => m.personId === person.id);
+  const [open, setOpen] = useState(() => commentsWanted === person.id || list.some(chat.isUnread));
+  const ref = useRef<HTMLDetailsElement>(null);
+  // opened from a card link in a message: open the comments and go there
+  useEffect(() => {
+    const go = () => {
+      if (commentsWanted !== person.id) return;
+      commentsWanted = null;
+      setOpen(true);
+      requestAnimationFrame(() => {
+        const el = ref.current;
+        if (!el) return;
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        el.classList.remove('flash-here');
+        void el.offsetWidth; // restart the animation
+        el.classList.add('flash-here');
+      });
+    };
+    go();
+    window.addEventListener(COMMENTS_EVENT, go);
+    return () => window.removeEventListener(COMMENTS_EVENT, go);
+  }, [person.id]);
+  const unread = list.filter(chat.isUnread).length;
+  // the latest few, or from the first one that's new to you (as it was when the card opened); "Show N earlier" for the rest
+  const [more, setMore] = useState(0);
+  const [firstNewAtOpen] = useState(() => list.findIndex(chat.isUnread));
+  const start = Math.max(0, Math.min(list.length - COMMENTS_SHOWN, firstNewAtOpen < 0 ? Infinity : firstNewAtOpen));
+  const shownFrom = Math.max(0, start - more);
+  const next = Math.min(COMMENTS_MORE, shownFrom);
+  // a new comment arriving while the card is open opens the comments too
+  const lastUnread = useRef(unread);
+  useEffect(() => {
+    if (unread > lastUnread.current) setOpen(true);
+    lastUnread.current = unread;
+  }, [unread]);
+  return (
+    <details ref={ref} className="section card-comments" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>
+        Comments
+        {list.length > 0 && <span className="muted small"> ({list.length})</span>}
+        {unread > 0 && <span className="comments-new">{unread} new</span>}
+      </summary>
+      {open && (
+        <>
+          {shownFrom > 0 && (
+            <button className="link comments-earlier" onClick={() => setMore((n) => n + COMMENTS_MORE)}>
+              {shownFrom > next ? `Show ${next} of ${shownFrom} earlier comments` : `Show ${next === 1 ? '1 earlier comment' : `${next} earlier comments`}`}
+            </button>
+          )}
+          {list.length ? (
+            <MessageList messages={list.slice(shownFrom)} />
+          ) : (
+            <p className="muted small">
+              A note for the family about {displayName(person)}: a question, something to check, a memory. Comments also show
+              in the chat. Type @ to mention someone or another card.
+            </p>
+          )}
+          <Composer personId={person.id} placeholder="Add a comment…" />
+        </>
+      )}
+    </details>
+  );
+}
+
+function MessageList({ messages, newIds, inChat }: { messages: ChatMessage[]; newIds?: Set<string>; inChat?: boolean }) {
+  const firstNew = newIds ? messages.findIndex((m) => newIds.has(m.id)) : -1;
+  return (
+    <ol className="chat-list">
+      {messages.map((m, i) => {
+        const day = dayLabel(m.createdAt);
+        return (
+          <li key={m.id} className="chat-row">
+            {inChat && (i === 0 || dayLabel(messages[i - 1].createdAt) !== day) && <div className="chat-day">{day}</div>}
+            {i === firstNew && i > 0 && <div className="chat-new">New</div>}
+            <MessageItem m={m} inChat={inChat} />
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+/** A message counts as read once at least half of it has been on screen (with the page in front). */
+function useSeen(m: ChatMessage) {
+  const chat = useChat();
+  const ref = useRef<HTMLDivElement>(null);
+  const unread = chat.isUnread(m);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !unread) return;
+    const io = new IntersectionObserver(
+      (e) => {
+        if (e[0].isIntersecting && document.visibilityState === 'visible') chat.markSeen([m.id]);
+      },
+      { threshold: 0.5 },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [unread, m.id, chat.markSeen]); // eslint-disable-line react-hooks/exhaustive-deps
+  return ref;
+}
+
+function MessageItem({ m, inChat }: { m: ChatMessage; inChat?: boolean }) {
+  const chat = useChat();
+  const { tree, openPerson } = useBoard();
+  const seenRef = useSeen(m);
+  const [draft, setDraft] = useState<MentionDraft | null>(null);
+  const [busy, setBusy] = useState(false);
+  const isTouch = useIsTouch();
+  const a = chat.authorOf(m);
+  const mine = m.authorId === chat.myId;
+  const person = m.personId ? tree.people[m.personId] : undefined;
+
+  const save = async () => {
+    if (draft === null) return;
+    if (!draft.text.trim()) return;
+    setBusy(true);
+    try {
+      await chat.edit(m, toStored(draft.text, draft.mentions));
+      setDraft(null);
+    } catch (e) {
+      await tellUser("Couldn't change the message", String((e as Error).message ?? e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const del = async () => {
+    if (
+      !(await confirmAction({
+        title: 'Are you sure you want to delete this message?',
+        message: "It's deleted for everyone and can't be put back.",
+        confirmLabel: 'Delete message',
+      }))
+    )
+      return;
+    try {
+      await chat.remove(m);
+    } catch (e) {
+      await tellUser("Couldn't delete the message", String((e as Error).message ?? e));
+    }
+  };
+
+  return (
+    <div className={'chat-msg' + (mine ? ' mine' : '') + (!mine && mentionsUser(m.text, chat.myId) ? ' mentions-me' : '') + (draft !== null ? ' editing' : '') + (chat.isUnread(m) ? ' unread' : '')} data-msg={m.id} ref={seenRef}>
+      <Avatar name={a.name} color={a.color} initials={a.initials} small />
+      <div className="chat-body">
+        <div className="chat-meta">
+          <b>{mine ? 'You' : a.name}</b> <span className="muted small">{inChat ? timeLabel(m.createdAt) : dateTimeLabel(m.createdAt)}{m.editedAt ? ' · edited' : ''}</span>
+        </div>
+        {inChat && m.personId && (
+          <button className="chat-about" disabled={!person} onClick={() => person && openCardComments(openPerson, person.id)} title={person ? 'Open this card at its comments' : undefined}>
+            {person ? `About ${displayName(person)}` : 'About a card that was deleted'}
+          </button>
+        )}
+        {draft !== null ? (
+          <>
+            <p className="unfinished-msg" role="alert">
+              Finish this first: click Save to keep your change, or Cancel.
+            </p>
+            <MentionInput
+              max={LIMIT.chat}
+              rows={2}
+              value={draft}
+              autoFocus
+              aria-label="Change your message"
+              onChange={setDraft}
+              onCancel={() => setDraft(null)}
+              onSubmit={isTouch ? undefined : () => void save()}
+            />
+            <div className="chat-actions">
+              <button onClick={() => setDraft(null)} disabled={busy}>
+                Cancel
+              </button>
+              <button className="primary" onClick={() => void save()} disabled={busy || !draft.text.trim()}>
+                {busy ? 'Saving…' : 'Save'}
+              </button>
+            </div>
+          </>
+        ) : (
+          <p className="chat-text">
+            <MessageText text={m.text} />
+          </p>
+        )}
+        {mine && draft === null && (
+          <div className="chat-actions own">
+            <button className="link" onClick={() => setDraft(toEditable(m.text))}>
+              Edit
+            </button>
+            <button className="link danger" onClick={() => void del()}>
+              Delete
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Composer({ personId, placeholder }: { personId?: string; placeholder: string }) {
+  const chat = useChat();
+  const isTouch = useIsTouch();
+  const key = personId ?? '';
+  const [draft, setDraftState] = useState<MentionDraft>(() => drafts.get(key) ?? emptyDraft());
+  const setDraft = (d: MentionDraft) => {
+    setDraftState(d);
+    if (d.text) drafts.set(key, d);
+    else drafts.delete(key);
+  };
+  const [busy, setBusy] = useState(false);
+  const submit = async (e?: FormEvent) => {
+    e?.preventDefault();
+    if (!draft.text.trim() || busy) return;
+    setBusy(true);
+    try {
+      await chat.send(toStored(draft.text, draft.mentions), personId);
+      setDraft(emptyDraft());
+    } catch (err) {
+      await tellUser("Couldn't send the message", String((err as Error).message ?? err));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <form className="chat-composer" onSubmit={submit}>
+      {/* Enter sends (Shift+Enter: new line); on phones the Enter key is for new lines and Send sends */}
+      <MentionInput max={LIMIT.chat} rows={1} value={draft} placeholder={placeholder} aria-label={placeholder.replace('…', '')} onChange={setDraft} onSubmit={isTouch ? undefined : () => void submit()} />
+      <button className="primary" type="submit" disabled={busy || !draft.text.trim()}>
+        {busy ? 'Sending…' : 'Send'}
+      </button>
+    </form>
+  );
+}
+
+/** A message's text, with @mentions shown by their current names; a card mention opens the card. */
+function MessageText({ text }: { text: string }) {
+  const { users, myId } = useChat();
+  const { tree, openPerson } = useBoard();
+  return (
+    <>
+      {parseMessage(text).map((s, i) => {
+        if ('text' in s) return <Fragment key={i}>{s.text}</Fragment>;
+        const { kind, id, label } = s.mention;
+        if (kind === 'user') {
+          const name = users[id]?.name ?? label;
+          return (
+            <span key={i} className={'mention is-user' + (id === myId ? ' me' : '')} title={id === myId ? 'You' : 'Uses the app'}>
+              @{name}
+            </span>
+          );
+        }
+        const p = tree.people[id];
+        if (!p)
+          return (
+            <span key={i} className="mention is-card gone" title="This card was deleted">
+              @{label}
+            </span>
+          );
+        return (
+          <button key={i} type="button" className="mention is-card" title="Open this card at its comments" onClick={() => openCardComments(openPerson, id)}>
+            @{displayName(p)}
+          </button>
+        );
+      })}
+    </>
+  );
+}

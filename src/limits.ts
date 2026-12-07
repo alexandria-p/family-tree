@@ -15,6 +15,8 @@ export const LIMIT = {
   note: 2000,
   /** a section's free text or a paragraph field (about four printed pages) */
   paragraph: 10000,
+  /** a chat message or comment */
+  chat: 2000,
   /** profile name: the database allows 80 */
   profileName: 80,
   /** email address (the most an address can be) */

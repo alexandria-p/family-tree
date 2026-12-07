@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { BinItem, Person, Relationship, SectionTemplate, Tree } from './types';
+import type { BinItem, ChatMessage, Person, Relationship, SectionTemplate, Tree } from './types';
 import { uid } from './model';
 import { supabase } from './supabase';
 
@@ -47,13 +47,17 @@ export type Op =
   /** Several people changed at once plus the board's section templates (template save/update). */
   | { type: 'bulk'; people: Person[]; templates: SectionTemplate[] }
   /** Recycle bin items added (`upsert`) or taken out (restored / deleted for good). */
-  | { type: 'bin'; upsert: BinItem[]; remove: string[] };
+  | { type: 'bin'; upsert: BinItem[]; remove: string[] }
+  /** Chat messages / card comments sent or edited (`upsert`) or deleted (already saved by the sender). */
+  | { type: 'chat'; upsert: ChatMessage[]; remove: string[] };
 
 type Message =
   | { kind: 'presence'; from: Me; state: PresenceState }
   | { kind: 'leave'; from: Me }
   | { kind: 'hello'; from: Me }
-  | { kind: 'op'; from: Me; op: Op; to?: string };
+  | { kind: 'op'; from: Me; op: Op; to?: string }
+  /** Sent by the restore script (scripts/ops/restore.mjs) after it put the tree back from a backup. */
+  | { kind: 'restored'; from: { id: string }; backupFrom?: string };
 
 export type LinkStatus = 'connecting' | 'live' | 'offline';
 
@@ -187,6 +191,8 @@ export interface CollabOptions {
   onConnected?: (reconnect: boolean) => Promise<void> | void;
   /** Live site: ops a newcomer needs from us — our edits that aren't saved to the database yet. */
   unsavedOps?: () => Op[];
+  /** The tree was just restored from a backup (what's in memory is out of date). */
+  onRestored?: (backupFrom?: string) => void;
 }
 
 export function useCollab(me: Me | null, onOp: (op: Op) => void, getSnapshot: () => Tree | null, opts: CollabOptions = {}) {
@@ -239,7 +245,9 @@ export function useCollab(me: Me | null, onOp: (op: Op) => void, getSnapshot: ()
     transport.current = t;
     t.onMessage((m) => {
       if (m.from.id === meId) return;
-      if (m.kind === 'presence') {
+      if (m.kind === 'restored') {
+        optsRef.current.onRestored?.(m.backupFrom);
+      } else if (m.kind === 'presence') {
         setPeers((ps) => ({ ...ps, [m.from.id]: { ...m.from, ...m.state, lastSeen: Date.now() } }));
       } else if (m.kind === 'leave') {
         setPeers((ps) => {

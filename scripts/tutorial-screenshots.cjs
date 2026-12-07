@@ -216,6 +216,33 @@ async function capture() {
   await page.waitForTimeout(500);
   await hl('.people-online');
   await shot('together.jpg');
+
+  // chat: Jordan writes in the chat and comments on Edith's card; we get a red count, open the chat and reply
+  await other.click('.chat-btn');
+  const ob = other.locator('.chat-panel .chat-composer textarea');
+  await ob.pressSequentially('I found the discharge papers for @arth');
+  await ob.press('Tab');
+  await ob.pressSequentially("in Gran's box of letters. I'll scan them this weekend.");
+  await other.click('.chat-panel .chat-composer button:has-text("Send")');
+  await other.click('.chat-panel .close-btn');
+  await other.locator('.card:has-text("Edith")').first().dispatchEvent('click');
+  const oc = other.locator('.panel .card-comments');
+  if (!(await oc.evaluate((d) => d.open))) await oc.locator('summary').click();
+  await oc.locator('.chat-composer textarea').fill('Does anyone know where Edith is buried?');
+  await oc.locator('button:has-text("Send")').click();
+  await page.waitForTimeout(800);
+  await closePanel();
+  await page.click('.chat-btn');
+  await page.fill('.chat-panel .chat-composer textarea', 'Brilliant, thank you!');
+  await page.click('.chat-panel .chat-composer button:has-text("Send")');
+  await page.waitForTimeout(300);
+  // starting an @mention: the list of people and cards
+  await page.locator('.chat-panel .chat-composer textarea').pressSequentially('@jo');
+  await page.waitForTimeout(200);
+  await hl('.chat-panel');
+  await shot('chat.jpg');
+  await page.locator('.chat-panel .chat-composer textarea').fill('');
+  await page.click('.chat-panel .close-btn');
   await other.close();
   await closePanel();
 

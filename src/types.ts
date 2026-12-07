@@ -196,3 +196,18 @@ export interface BinItem {
   /** template: the card sections that used it (and their fields' links to its fields), relinked when it's put back. */
   links?: { personId: string; sectionId: string; fields: [string, string][] }[];
 }
+
+/** A chat message, or a comment on a card (`personId` set). Not part of the tree: stored and sent on its own. */
+export interface ChatMessage {
+  id: string;
+  /** Signed-in account id (set by the database); in the local demo, the tab's own id. */
+  authorId: string;
+  /** When it was sent (set by the database). */
+  createdAt: string;
+  text: string;
+  /** A comment on this card. */
+  personId?: string;
+  editedAt?: string;
+  /** Name/colour when it was sent: used when the author's profile can't be looked up (local demo). */
+  author?: { name: string; color: string; initials?: string };
+}

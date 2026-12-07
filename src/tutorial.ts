@@ -163,6 +163,19 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     body: [
       'Everyone in the family shares one tree. Whoever is working on it right now appears at the top right. You\'ll see their cursor as they move around the board. When they open a card, their cursor is replaced by a coloured outline with their initials on that card, and the field they\'re typing in is highlighted.',
       'Changes appear for everyone as they\'re made. If your internet connection drops, the screen is paused behind a "Waiting to reconnect…" notice until you\'re back online, so no change gets lost. Keep the page open; anything you\'d already changed is saved once you reconnect.',
+      'Two people can work on the same card at once. If you\'re in different boxes, both changes are kept. If you both type in the same box at the same moment, the last one saved wins, so the highlighted field shows you when someone else is already in there.',
+    ],
+  },
+  {
+    id: 'chat',
+    advanced: true,
+    title: 'Chat and comments',
+    image: 'chat.jpg',
+    body: [
+      'Click "Chat" at the top right to talk to the family. Messages stay there, so you can see what people said while you were away, or leave a message for someone who isn\'t on yet. Scroll up for older messages. A red number on the button shows how many new messages you haven\'t seen yet; a message counts as read once it has been on your screen.',
+      'To comment on one person, open their card and click "Comments" near the bottom (it opens by itself when there are new comments), for example a question or something to check. Comments also show in the chat with "About …" (tap it to open the card at its comments), and cards with comments show a small speech bubble and the number of comments, in red when some are new to you.',
+      'Type @ to mention someone who uses the app, or a card: a list comes up and narrows as you type. Press Tab (or tap a name) to add the highlighted one. People are listed before cards. Someone you mention sees "@" on their chat button and the message highlighted; tapping a mentioned card opens it at its comments.',
+      'You can change or delete your own messages and comments: click "Edit" or "Delete" under them. Deleting asks first. The chat and an open card share the right of the screen: opening one closes the other.',
     ],
   },
   {
@@ -196,7 +209,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     body: [
       'Your changes are saved to the shared family tree automatically every 15 seconds (and when you close the tab), and the toolbar shows when it last saved. Click the status to save now. If saving fails it says "Save failed — retrying" and keeps trying.',
       'Under "Advanced" at the top: "Export" downloads the whole tree, including files, as one file. "Import" replaces the shared tree for everyone with an exported file (it asks first). "Templates & backups" lists the backups saved in your browser before template changes, imports and restores.',
-      'The whole tree, with every photo and document, is also backed up every night, and before every update of the site.',
+      'The whole tree, with every photo and document and the chat, is also backed up every night, and before every update of the site. If something goes badly wrong, whoever looks after the site can put everything back to how it was on an earlier night; if you have the tree open then, it tells you and reloads.',
       'Photos and documents share 1 GB of storage. When it\'s 80% full, "⚠ File storage …% full" appears in the toolbar (click it for what to do); when it\'s full, uploads are refused with a message until space is freed.',
     ],
   },

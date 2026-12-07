@@ -42,6 +42,7 @@ import { AdvancedMenu } from './AdvancedMenu';
 import { EyeIcon } from './Icons';
 import { DocPreview } from './DocPreview';
 import { CardReadView } from './CardReadView';
+import { CardComments } from './ChatPanel';
 import { FuzzyDateInput } from './FuzzyDateInput';
 import { Avatar, PanelPersonContext, PField } from './Presence';
 
@@ -127,7 +128,7 @@ export async function uploadFiles(files: File[]): Promise<DocItem[]> {
  * being edited (a document, a field's label/type, a field being added, a new section with no title yet), keep
  * the card open: open its section, scroll to it and outline it in red with a message. Returns true if OK to leave.
  */
-const UNFINISHED = '.panel .doc.editing, .panel .custom-field.editing, .panel .add-field, .panel details.custom.draft';
+const UNFINISHED = '.panel .doc.editing, .panel .custom-field.editing, .panel .add-field, .panel details.custom.draft, .panel .chat-msg.editing';
 /** Something on the open card is still being edited (also asked before the page is closed). */
 export const hasUnfinishedEdit = () => !!document.querySelector(UNFINISHED);
 function stopIfUnfinished(): boolean {
@@ -219,7 +220,10 @@ export function DetailPanel({ personId, onClose }: { personId: string; onClose: 
             </p>
           )}
           {view === 'read' ? (
-            <CardReadView person={p} />
+            <>
+              <CardReadView person={p} />
+              <CardComments person={p} />
+            </>
           ) : (
           <>
           <details open className="section">
@@ -271,6 +275,7 @@ export function DetailPanel({ personId, onClose }: { personId: string; onClose: 
           <CustomSections person={p} up={up} />
           {/* always the last section: every file on this card, wherever it's used */}
           <AttachmentsSection person={p} up={up} />
+          <CardComments person={p} />
 
           <div className="panel-footer">
             <button
