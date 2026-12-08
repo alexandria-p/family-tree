@@ -1078,6 +1078,7 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
           openPerson,
           setLeaveGuard,
           readOnly,
+          snapOn,
           focusPerson,
           openRelDialog: setRelDialog,
           updatePresence,
