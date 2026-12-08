@@ -115,6 +115,7 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
   const [photoOpen, setPhotoOpen] = useState(false);
   // shown automatically the first time someone uses the app in this browser
   const [templatesOpen, setTemplatesOpen] = useState(false);
+  const edgeClickTimer = useRef<number | undefined>(undefined);
   const [tutorialOpen, setTutorialOpen] = useState(() => !!me && !tutorialSeen(me.userId));
   // Shown once per person in each browser: check again when someone else signs in here.
   const signedIn = !!me;
@@ -1069,7 +1070,12 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
           onNodeDragStop={onNodeDragStop}
           onNodeClick={(_e, n) => openPerson(n.id)}
           onPaneClick={() => openPerson(null)}
-          onEdgeClick={(_e, edge) => setRelDialog({ mode: 'edit', relId: edge.id })}
+          onEdgeClick={(e, edge) => {
+            // Wait a moment before opening, so a double-click (reset the line) doesn't also open the relationship.
+            window.clearTimeout(edgeClickTimer.current);
+            if (e.detail > 1) return;
+            edgeClickTimer.current = window.setTimeout(() => setRelDialog({ mode: 'edit', relId: edge.id }), 260);
+          }}
           onConnect={onConnect}
           connectionMode={ConnectionMode.Loose}
           deleteKeyCode={null}

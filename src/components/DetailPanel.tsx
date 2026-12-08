@@ -431,34 +431,54 @@ type Up = (fn: (p: Person) => void) => void;
 const BIN_NOTE = 'You can put it back from Advanced → Recycle bin for 30 days.';
 
 function JobsSection({ person, up }: { person: Person; up: Up }) {
+  // A new job stays a draft (not saved) until something is filled in; an untouched one is simply dropped.
+  const [draft, setDraft] = useState<Job | null>(null);
+  useEffect(() => setDraft(null), [person.id]);
+  const isDraft = (j: Job) => draft?.id === j.id && !person.jobs.some((y) => y.id === j.id);
+  const jobs = draft && isDraft(draft) ? [...person.jobs, draft] : person.jobs;
+  const edit = (j: Job, fn: (job: Job, p: Person) => void) => {
+    if (isDraft(j)) {
+      up((x) => {
+        const job: Job = { ...j, start: { ...j.start }, end: { ...j.end } };
+        fn(job, x);
+        x.jobs.push(job);
+      });
+      setDraft(null);
+    } else {
+      up((x) => {
+        const job = x.jobs.find((y) => y.id === j.id);
+        if (job) fn(job, x);
+      });
+    }
+  };
   return (
     <details className="section">
       <summary>Jobs {person.jobs.length > 0 && <span className="count">{person.jobs.length}</span>}</summary>
-      {person.jobs.map((j, i) => (
+      {jobs.map((j) => (
         <div key={j.id} className="item">
           <PField k={`job:${j.id}:title`} label="Job title">
             <LimitedInput max={LIMIT.title}
               list="job-titles"
               placeholder="e.g. Seamstress — choose or type a new one"
               value={j.title}
-              onChange={(e) => up((x) => void (x.jobs[i].title = e.target.value))}
+              onChange={(e) => edit(j, (job) => void (job.title = e.target.value))}
             />
           </PField>
           <PField k={`job:${j.id}:start`} label="Start">
-            <FuzzyDateInput value={j.start} onChange={(d) => up((x) => void (x.jobs[i].start = d))} />
+            <FuzzyDateInput value={j.start} onChange={(d) => edit(j, (job) => void (job.start = d))} />
           </PField>
           <PField k={`job:${j.id}:end`} label="End">
-            <FuzzyDateInput value={j.end} onChange={(d) => up((x) => void (x.jobs[i].end = d))} />
+            <FuzzyDateInput value={j.end} onChange={(d) => edit(j, (job) => void (job.end = d))} />
           </PField>
           {j.notes !== undefined && (
             <PField k={`job:${j.id}:notes`} label="Notes">
-              <LimitedTextarea max={LIMIT.paragraph} rows={3} value={j.notes} onChange={(e) => up((x) => void (x.jobs[i].notes = e.target.value))} />
+              <LimitedTextarea max={LIMIT.paragraph} rows={3} value={j.notes} onChange={(e) => edit(j, (job) => void (job.notes = e.target.value))} />
               <button
                 className="link"
                 onClick={async () =>
                   (!j.notes?.trim() ||
                     (await confirmAction({ title: 'Are you sure you want to remove the notes on this job?', message: 'You can get them back with Undo.', confirmLabel: 'Remove notes' }))) &&
-                  up((x) => void delete x.jobs[i].notes)
+                  edit(j, (job) => void delete job.notes)
                 }
               >
                 Remove notes
@@ -468,21 +488,23 @@ function JobsSection({ person, up }: { person: Person; up: Up }) {
           <JobDocs
             person={person}
             job={j}
-            up={(fn) => up((x) => fn(x.jobs[i], x))}
-            onAddNotes={j.notes === undefined ? () => up((x) => void (x.jobs[i].notes = '')) : undefined}
+            up={(fn) => edit(j, fn)}
+            onAddNotes={j.notes === undefined ? () => edit(j, (job) => void (job.notes = '')) : undefined}
           />
           <button
             className="link danger"
             onClick={async () =>
-              (await confirmAction({ title: `Are you sure you want to remove the job "${j.title || 'Untitled job'}"?`, message: BIN_NOTE })) &&
-              up((x) => void x.jobs.splice(x.jobs.findIndex((y) => y.id === j.id), 1))
+              isDraft(j)
+                ? setDraft(null)
+                : (await confirmAction({ title: `Are you sure you want to remove the job "${j.title || 'Untitled job'}"?`, message: BIN_NOTE })) &&
+                  up((x) => void x.jobs.splice(x.jobs.findIndex((y) => y.id === j.id), 1))
             }
           >
             Remove job
           </button>
         </div>
       ))}
-      <button className="add" onClick={() => up((x) => void x.jobs.push({ id: uid(), title: '', start: {}, end: {} }))}>
+      <button className="add" onClick={() => !draft && setDraft({ id: uid(), title: '', start: {}, end: {} })}>
         + Add job
       </button>
     </details>
