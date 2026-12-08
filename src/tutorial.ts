@@ -13,6 +13,8 @@ export interface TutorialStep {
   image?: string;
   /** Extra tips shown only on touch screens */
   touch?: string;
+  /** Extra tips shown only with a mouse (not on touch screens) */
+  desktop?: string;
   /** Shown only if they choose to carry on to the advanced tutorial */
   advanced?: boolean;
 }
@@ -31,6 +33,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     image: 'move.gif',
     body: ['Drag cards wherever you like; lines follow. Drag a line to tidy it, double-click to reset it.'],
     touch: 'Press and move your finger to drag a card. A quick tap opens it.',
+    desktop: 'Hold Shift and drag across the board to select several cards, then drag them together.',
   },
   {
     id: 'connect',

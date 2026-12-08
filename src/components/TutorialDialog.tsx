@@ -101,6 +101,11 @@ export function TutorialDialog({ userId, onClose }: { userId?: string; onClose: 
                 <span aria-hidden="true">👆📱</span> <strong>Touch controls –</strong> {step.touch}
               </p>
             )}
+            {!isTouch && step.desktop && (
+              <p className="tutorial-touch">
+                <span aria-hidden="true">🖱️</span> <strong>Tip –</strong> {step.desktop}
+              </p>
+            )}
 
             <div className="tutorial-dots">
               {steps.map((s, n) => (
