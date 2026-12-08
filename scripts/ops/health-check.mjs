@@ -7,7 +7,9 @@
  *  - the nightly backup hasn't succeeded in the last 26 hours (its heartbeat is stale), or
  *    the newest Dropbox backup is missing/old/suspiciously small;
  *  - anything answers a signed-out visitor: sign-ups or anonymous sign-ins on, a table, function, file or
- *    GraphQL listing reachable with only the public key.
+ *    GraphQL listing reachable with only the public key;
+ *  - the database or the file storage is 80% full or more (of the plan's limits: Free plan 500 MB database,
+ *    1 GB files; set the DB_QUOTA_MB / STORAGE_QUOTA_MB variables for another plan).
  * Then writes its own heartbeat (a second daily database write keeps the free Supabase project awake).
  * Logs only counts — never family data.
  */
@@ -169,6 +171,34 @@ if (pubKey && url) {
     bad(`Lock check failed: ${e.message}`);
   }
 } else warn('SUPABASE_PUBLISHABLE_KEY not set for the health check — skipped the signed-out lock check');
+
+// ---- 4b. room left: the database and the file storage, against the plan's limits (email before they're full)
+if (db) {
+  const MB = 1048576;
+  const mb = (b) => (b >= 1024 * MB ? `${(b / (1024 * MB)).toFixed(2)} GB` : `${(b / MB).toFixed(1)} MB`);
+  const WARN_AT = 0.8;
+  const limits = [
+    ['Database', 'database_used', (Number(process.env.DB_QUOTA_MB) || 500) * MB, 'cards, connections, chat and history'],
+    ['File storage', 'storage_used', (Number(process.env.STORAGE_QUOTA_MB) || 1024) * MB, 'photos and documents'],
+  ];
+  for (const [name, fn, quota, what] of limits) {
+    try {
+      const used = await db.rpc(fn);
+      if (used == null) {
+        warn(`${name}: size not available`);
+        continue;
+      }
+      const pct = Math.round((used / quota) * 100);
+      const desc = `${name}: ${mb(used)} of ${mb(quota)} used (${pct}%)`;
+      if (used >= quota * WARN_AT)
+        bad(`${desc} — ${used >= quota ? 'full' : 'nearly full'}. It holds the ${what}; free some up or move to a bigger Supabase plan (then set ${name === 'Database' ? 'DB_QUOTA_MB' : 'STORAGE_QUOTA_MB'}).`);
+      else ok(desc);
+    } catch (e) {
+      if (/PGRST202|Could not find the function/.test(e.message)) warn(`${name}: not checked yet (database migration 0010 hasn't been applied)`);
+      else bad(`${name}: couldn't check how full it is (${e.message.slice(0, 160)})`);
+    }
+  }
+}
 
 // ---- 5. heartbeat (keeps Supabase awake; stores counts for tomorrow's comparison)
 if (db) {

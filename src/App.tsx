@@ -57,6 +57,7 @@ import { PhotoImportDialog } from './components/PhotoImportDialog';
 import { ProfileDialog } from './components/ProfileDialog';
 import { TutorialDialog } from './components/TutorialDialog';
 import { StorageWarning } from './components/StorageWarning';
+import { DatabaseWarning } from './components/DatabaseWarning';
 import { cardsOf, changeDetails, describe, entryFor, undoOnly, mergeEntries, pushEntry, restore, stillAsLeft, typingIn, UNDO_MAX_AGE_MS, type UndoEntry } from './undo';
 import { binFileIds, binItemsFor, restoreFromBin } from './bin';
 import { RecycleBinDialog } from './components/RecycleBinDialog';
@@ -1235,8 +1236,11 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
             </button>
             <span className="sep" />
             <SaveIndicator save={save} onSave={saveNow} readOnly={readOnly} />
-            {/* just below the toolbar, only once file storage is nearly full */}
-            <StorageWarning />
+            {/* just below the toolbar, only once file storage or the database is nearly full */}
+            <div className="usage-warnings">
+              <StorageWarning />
+              <DatabaseWarning />
+            </div>
           </Panel>
 
           {cloud && <OfflineBanner link={link} />}

@@ -678,7 +678,8 @@ button.link.read-person { min-height: 0; line-height: inherit; text-align: left;
 .length-hint.full { color: #b54708; font-weight: 600; }
 .upload-limit { margin: 6px 0 0; }
 .card-size-warning { background: #fff4e5; border: 1px solid #f5c28b; color: #8a4b08; border-radius: 6px; padding: 8px 10px; font-size: 13px; margin: 8px 0; }
-.toolbar > .storage-warning { position: absolute; top: calc(100% + 8px); left: 0; }
+.toolbar > .usage-warnings { position: absolute; top: calc(100% + 8px); left: 0; display: flex; flex-wrap: wrap; gap: 6px; pointer-events: none; }
+.usage-warnings > * { pointer-events: auto; }
 .storage-warning { box-shadow: 0 1px 4px rgba(0,0,0,0.12); background: #fff4e5; border: 1px solid #f5c28b; color: #8a4b08; border-radius: 14px; padding: 3px 10px; min-height: 0; font-size: 13px; font-weight: 600; white-space: nowrap; }
 .storage-warning.full { background: #fdecea; border-color: #f0a19a; color: #a1261b; }
 .undo-redo { display: inline-flex; gap: 2px; }

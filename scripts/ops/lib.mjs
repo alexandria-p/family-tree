@@ -37,6 +37,11 @@ export function supabase() {
         if (page.length < 1000) return out;
       }
     },
+    /** Call a database function (POST /rpc/<fn>) and return its result. */
+    async rpc(fn, args = {}) {
+      const res = await req(`/rest/v1/rpc/${fn}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(args) });
+      return res.json();
+    },
     async count(table, query = '') {
       const res = await req(`/rest/v1/${table}?select=*&limit=1${query ? '&' + query : ''}`, { headers: { Prefer: 'count=exact' } });
       return Number((res.headers.get('content-range') ?? '*/0').split('/')[1]);

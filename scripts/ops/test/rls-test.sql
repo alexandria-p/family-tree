@@ -61,6 +61,7 @@ select pg_temp.expect(pg_temp.fails($$update public.profiles set settings = json
 insert into storage.objects (bucket_id, name, metadata) values ('tree-files', '11111111-1111-1111-1111-111111111111/f1', '{"size": 1234}');
 select pg_temp.expect(true, 'editor uploads a file into the tree folder');
 select pg_temp.expect(public.storage_used() = 1234, 'members see how much file storage is used');
+select pg_temp.expect(public.database_used() > 0, 'members see how big the database is');
 select pg_temp.expect((select file_size_limit from storage.buckets where id = 'tree-files') = 52428800, 'files can be up to 50 MB');
 
 -- Viewer: reads, can't write
@@ -85,6 +86,7 @@ select pg_temp.expect(pg_temp.fails($$insert into public.tree_members values ('1
 select pg_temp.expect(pg_temp.fails($$insert into storage.objects (bucket_id, name) values ('tree-files','11111111-1111-1111-1111-111111111111/evil')$$), 'outsider cannot upload files');
 select pg_temp.expect(pg_temp.fails($$insert into storage.objects (bucket_id, name) values ('tree-files','not-a-tree/evil')$$), 'files outside a tree folder are refused');
 select pg_temp.expect(public.storage_used() is null, 'outsider is not told how much storage is used');
+select pg_temp.expect(public.database_used() is null, 'outsider is not told how big the database is');
 select pg_temp.expect(pg_temp.fails($$insert into public.trees (name, created_by) values ('Mine', auth.uid())$$), 'signed-in users cannot create trees of their own');
 select pg_temp.expect(pg_temp.fails($$select * from public.orphan_files$$), 'signed-in users cannot read the orphan-files list');
 select pg_temp.expect(pg_temp.fails($$select * from public.heartbeat$$), 'signed-in users cannot read the heartbeat table');
@@ -205,6 +207,7 @@ reset role; set role anon; select set_config('request.jwt.claim.sub', '', false)
 select set_config('realtime.topic', 'tree:11111111-1111-1111-1111-111111111111', false);
 select pg_temp.expect(pg_temp.fails($$select * from realtime.messages$$), 'signed-out users cannot use live updates');
 select pg_temp.expect(pg_temp.fails($$select public.storage_used()$$), 'signed-out users cannot ask how much storage is used');
+select pg_temp.expect(pg_temp.fails($$select public.database_used()$$), 'signed-out users cannot ask how big the database is');
 select pg_temp.expect(pg_temp.fails($$select public.tree_id_from_path('x')$$), 'signed-out users cannot call any function');
 select pg_temp.expect(pg_temp.fails($$create table public.mine (id int)$$), 'signed-out users cannot add tables');
 select pg_temp.expect(pg_temp.fails($$drop table public.people$$), 'signed-out users cannot drop tables');
@@ -241,6 +244,8 @@ select pg_temp.expect(not exists (select 1 from public.tree_members where tree_i
 reset role; set role service_role;
 insert into public.heartbeat (source, details) values ('test', '{"ok":true}');
 select pg_temp.expect((select count(*) from public.people) = 2, 'service role reads everything (backups)');
+select set_config('request.jwt.claim.sub', '', false);
+select pg_temp.expect(public.storage_used() >= 0 and public.database_used() > 0, 'the health check is told how full storage and the database are');
 -- restoring from a backup (nobody signed in): a chat message keeps its author and time
 select set_config('request.jwt.claim.sub', '', false);
 insert into public.chat_messages (tree_id, id, author_id, created_at, data)
