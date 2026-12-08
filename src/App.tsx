@@ -1142,7 +1142,14 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
           </Controls>
           {snapGuide && (
             <ViewportPortal>
-              <div className="snap-guide" style={{ transform: `translate(${snapGuide.x1}px, ${snapGuide.y}px)`, width: snapGuide.x2 - snapGuide.x1 }} />
+              <div
+                className={`snap-guide${snapGuide.overlap ? ' overlap' : ''}`}
+                style={{
+                  transform: `translate(${snapGuide.x1}px, ${snapGuide.top}px)`,
+                  width: snapGuide.x2 - snapGuide.x1,
+                  height: snapGuide.bottom - snapGuide.top,
+                }}
+              />
             </ViewportPortal>
           )}
           {!openPersonId && <MiniMap position="bottom-right" pannable zoomable nodeColor="#e9dfc9" />}

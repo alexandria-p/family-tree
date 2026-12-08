@@ -24,10 +24,14 @@ export function rowMates(relationships: Relationship[]): Map<string, Set<string>
 
 const centreY = (n: Node) => n.position.y + (n.measured?.height ?? 0) / 2;
 
+/** The gap between the two lined-up cards, outlined while dragging (dashed top and bottom, a bracket at each card). */
 export interface SnapGuide {
-  y: number;
   x1: number;
   x2: number;
+  top: number;
+  bottom: number;
+  /** The cards overlap side to side: no gap between them, so the outline spans both. */
+  overlap: boolean;
 }
 
 /**
@@ -55,7 +59,15 @@ export function snapDragged<N extends Node>(
   const { dy, card, mate } = best;
   const out = dy === 0 ? nodes : nodes.map((n) => (moving.has(n.id) ? { ...n, position: { x: n.position.x, y: n.position.y + dy } } : n));
   const w = (n: Node) => n.measured?.width ?? 0;
-  const x1 = Math.min(card.position.x, mate.position.x) - 16;
-  const x2 = Math.max(card.position.x + w(card), mate.position.x + w(mate)) + 16;
-  return { nodes: out, guide: { y: centreY(mate), x1, x2 } };
+  const h = (n: Node) => n.measured?.height ?? 0;
+  const cy = centreY(mate);
+  const half = Math.min(h(card), h(mate)) / 2;
+  const [left, right] = card.position.x <= mate.position.x ? [card, mate] : [mate, card];
+  const gap0 = left.position.x + w(left);
+  const gap1 = right.position.x;
+  const overlap = gap1 - gap0 < 12;
+  const guide = overlap
+    ? { x1: Math.min(card.position.x, mate.position.x) - 10, x2: Math.max(card.position.x + w(card), mate.position.x + w(mate)) + 10, top: cy - half, bottom: cy + half, overlap }
+    : { x1: gap0 + 4, x2: gap1 - 4, top: cy - half, bottom: cy + half, overlap };
+  return { nodes: out, guide };
 }

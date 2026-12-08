@@ -268,7 +268,12 @@ input::placeholder, textarea::placeholder { color: #8c8c8c; opacity: 1; }
 .react-flow__controls button svg { max-width: 14px; max-height: 14px; }
 .react-flow__controls button.snap-toggle svg { fill: none; max-width: 18px; max-height: 18px; }
 .react-flow__controls button.snap-toggle.on { background: var(--accent); color: #fff; }
-.snap-guide { position: absolute; left: 0; top: -1px; height: 2px; background: #e8590c; opacity: 0.55; border-radius: 1px; pointer-events: none; }
+/* Snap guide: the gap between two lined-up cards, dashed along their top and bottom, with a bracket at each card */
+.snap-guide { position: absolute; left: 0; top: 0; box-sizing: border-box; border-top: 2px dashed #e8590c; border-bottom: 2px dashed #e8590c; pointer-events: none; z-index: 5; }
+.snap-guide::before, .snap-guide::after { content: ''; position: absolute; top: -2px; bottom: -2px; width: 10px; border: 2.5px solid #e8590c; }
+.snap-guide::before { left: -4px; border-left: none; border-radius: 0 3px 3px 0; }
+.snap-guide::after { right: -4px; border-right: none; border-radius: 3px 0 0 3px; }
+.snap-guide.overlap::before, .snap-guide.overlap::after { display: none; }
 .legend { margin-left: 60px; }
 
 /* draggable line segments */
