@@ -9,10 +9,6 @@ on:
         description: 'Leave empty to create missing users. Or type a username (e.g. sam.taylor) to reset their password to SEED_PASSWORD.'
         required: false
         default: ''
-      show_tutorial:
-        description: 'Or type usernames, separated by commas (e.g. sam.taylor,jordan.lee), to show them the tutorial again the next time they open the site.'
-        required: false
-        default: ''
 
 permissions:
   contents: read
@@ -34,7 +30,7 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
       - name: Seed users
-        if: inputs.reset_username == '' && inputs.show_tutorial == ''
+        if: inputs.reset_username == ''
         run: node scripts/ops/seed-users.mjs
         env:
           SUPABASE_URL: ${{ vars.SUPABASE_URL || secrets.SUPABASE_URL }}
@@ -52,13 +48,3 @@ jobs:
           SEED_USERS: ${{ secrets.SEED_USERS }}
           LOGIN_EMAIL_DOMAIN: ${{ vars.LOGIN_EMAIL_DOMAIN }}
           WHO: ${{ inputs.reset_username }}
-      - name: Show the tutorial again
-        if: inputs.show_tutorial != ''
-        run: node scripts/ops/seed-users.mjs --show-tutorial "$WHO"
-        env:
-          SUPABASE_URL: ${{ vars.SUPABASE_URL || secrets.SUPABASE_URL }}
-          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
-          SEED_PASSWORD: ${{ secrets.SEED_PASSWORD }}
-          SEED_USERS: ${{ secrets.SEED_USERS }}
-          LOGIN_EMAIL_DOMAIN: ${{ vars.LOGIN_EMAIL_DOMAIN }}
-          WHO: ${{ inputs.show_tutorial }}
