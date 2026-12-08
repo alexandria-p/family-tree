@@ -1109,7 +1109,11 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
           onNodeDrag={onNodeDrag}
           onNodeDragStop={onNodeDragStop}
           onNodeClick={(_e, n) => openPerson(n.id)}
-          onPaneClick={() => openPerson(null)}
+          onPaneClick={() => {
+            // clicking the board closes whichever side panel is open: a card, or the chat
+            openPerson(null);
+            if (chatOpenRef.current && chatCanClose()) setChatOpen(false);
+          }}
           onEdgeClick={(e, edge) => {
             // Wait a moment before opening, so a double-click (reset the line) doesn't also open the relationship.
             window.clearTimeout(edgeClickTimer.current);
