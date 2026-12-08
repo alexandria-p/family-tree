@@ -176,9 +176,9 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
   const shareRef = useRef<(op: Op) => void>(() => {});
   /** Our own change, remembered so it can be undone. Anything it removed goes to the recycle bin. */
   const commitMine = useCallback(
-    (prev: Tree, given: Tree) => {
+    (prev: Tree, given: Tree, opts?: { noBin?: boolean }) => {
       let next = given;
-      const binned = binItemsFor(prev, next, meRef.current?.name);
+      const binned = opts?.noBin ? [] : binItemsFor(prev, next, meRef.current?.name);
       if (binned.length) {
         next = { ...next, bin: [...(next.bin ?? []), ...binned] };
         shareRef.current({ type: 'bin', upsert: binned, remove: [] });
@@ -521,8 +521,9 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
     [updateRelationships],
   );
 
+  /** `quiet`: an untouched new card going away — not put in the recycle bin, and whatever card is open stays open. */
   const deletePerson = useCallback(
-    (id: string) => {
+    (id: string, opts?: { quiet?: boolean }) => {
       if (readOnly) return;
       const cur = treeRef.current!;
       const victim = cur.people[id];
@@ -533,12 +534,13 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
       const removedRels = cur.relationships.filter((r) => !relationships.includes(r)).map((r) => r.id);
       // documents also used on other cards move to one of those cards instead of being deleted
       const { changed, keepFiles } = adoptLinkedDocs(cur, id);
-      commitMine(cur, { ...cur, people: { ...people, ...changed }, relationships });
+      commitMine(cur, { ...cur, people: { ...people, ...changed }, relationships }, { noBin: opts?.quiet });
       share({ type: 'person-delete', id });
       for (const person of Object.values(changed)) share({ type: 'person', person });
       if (removedRels.length) share({ type: 'rels', upsert: [], remove: removedRels });
       // deleted for good later, so undoing this brings the files back too
       retireFileIds((victim?.documents ?? []).flatMap(docFileIds).filter((f) => !keepFiles.has(f)));
+      if (opts?.quiet) return;
       setOpenPersonId(null);
       updatePresence({ openPersonId: null, field: null });
     },
@@ -731,6 +733,19 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
     [updatePresence],
   );
 
+  // A card made with "+ New card" and closed (or left for another card) without any change is taken off the board again.
+  const untouchedNew = useRef<{ id: string; json: string } | null>(null);
+  useEffect(() => {
+    const fresh = untouchedNew.current;
+    if (!fresh || openPersonId === fresh.id) return;
+    untouchedNew.current = null;
+    const t = treeRef.current;
+    const p = t?.people[fresh.id];
+    if (!t || !p || withoutPosition(p) !== fresh.json) return;
+    if (t.relationships.some((r) => (r.kind === 'parent' ? r.parentId === p.id || r.childId === p.id : r.aId === p.id || r.bId === p.id))) return;
+    deletePerson(p.id, { quiet: true });
+  }, [openPersonId, deletePerson]);
+
   const focusPerson = useCallback(
     (id: string) => {
       const p = treeRef.current?.people[id];
@@ -907,7 +922,7 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
   const addBlank = () => {
     const p = newPerson(viewportCenter());
     addPerson(p);
-    openPerson(p.id);
+    if (openPerson(p.id)) untouchedNew.current = { id: p.id, json: withoutPosition(p) };
   };
 
   const createFromPhoto = async (r: ParsedRecord, photo: File | null) => {
@@ -1466,4 +1481,10 @@ function OfflineBanner({ link }: { link: LinkStatus }) {
     </div>,
     document.body,
   );
+}
+
+/** A card as JSON, leaving out where it sits on the board (moving a new card doesn't count as filling it in). */
+function withoutPosition(p: Person): string {
+  const { position: _position, ...rest } = p;
+  return JSON.stringify(rest);
 }

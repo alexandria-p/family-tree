@@ -15,7 +15,7 @@ export interface BoardCtx {
   snapOn: boolean;
   updatePerson: (id: string, fn: (p: Person) => void) => void;
   addPerson: (p: Person) => void;
-  deletePerson: (id: string) => void;
+  deletePerson: (id: string, opts?: { quiet?: boolean }) => void;
   /** `place: false` keeps cards where they are (by default a card's first connection moves it next to the other person). */
   updateRelationships: (fn: (rels: Relationship[]) => Relationship[], opts?: { place?: boolean }) => void;
   updateBoard: (fn: (t: Tree) => void) => void;
