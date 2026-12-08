@@ -20,7 +20,7 @@ export function FuzzyDateInput({ value, onChange }: { value: FuzzyDate; onChange
         onChange={(e) => set({ day: num(e.target.value) })}
         aria-label="Day"
       />
-      <select value={value.month ?? ''} onChange={(e) => set({ month: num(e.target.value) })} aria-label="Month">
+      <select className={value.month ? undefined : 'empty'} value={value.month ?? ''} onChange={(e) => set({ month: num(e.target.value) })} aria-label="Month">
         <option value="">Month</option>
         {MONTHS.map((m, i) => (
           <option key={m} value={i + 1}>

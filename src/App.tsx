@@ -9,6 +9,8 @@ import {
   ReactFlow,
   ReactFlowProvider,
   useReactFlow,
+  ControlButton,
+  ViewportPortal,
   type Connection,
   type Edge,
   type NodeChangeset,
@@ -45,6 +47,7 @@ import { ChatContext, useChatState } from './chat';
 import { ChatButton, ChatPanel, chatCanClose } from './components/ChatPanel';
 import type { ParsedRecord } from './ocr';
 import { useIsTouch, useMediaQuery } from './useMedia';
+import { rowMates, snapDragged, SNAP_KEY } from './snap';
 import { PersonCard, type PersonNode } from './components/PersonCard';
 import { DetailPanel, hasUnfinishedEdit, uploadFiles } from './components/DetailPanel';
 import { RelationshipDialog } from './components/RelationshipDialog';
@@ -58,9 +61,9 @@ import { RecycleBinDialog } from './components/RecycleBinDialog';
 import { HistoryDialog } from './components/HistoryDialog';
 import { TemplatesDialog } from './components/TemplatesDialog';
 import { ConfirmHost } from './components/ConfirmDialog';
-import { QuestionIcon, RedoIcon, TutorialIcon, UndoIcon } from './components/Icons';
+import { QuestionIcon, RedoIcon, SnapIcon, TutorialIcon, UndoIcon } from './components/Icons';
 import { AdvancedMenu } from './components/AdvancedMenu';
-import { TUTORIAL_SEEN_KEY } from './tutorial';
+import { tutorialSeen } from './tutorial';
 import { Avatar, PeerCursors } from './components/Presence';
 import { CoupleEdge, FamilyEdge } from './components/FamilyEdge';
 
@@ -115,7 +118,14 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
   const [photoOpen, setPhotoOpen] = useState(false);
   // shown automatically the first time someone uses the app in this browser
   const [templatesOpen, setTemplatesOpen] = useState(false);
-  const [tutorialOpen, setTutorialOpen] = useState(() => !localStorage.getItem(TUTORIAL_SEEN_KEY));
+  const edgeClickTimer = useRef<number | undefined>(undefined);
+  const [tutorialOpen, setTutorialOpen] = useState(() => !!me && !tutorialSeen(me.userId));
+  // Shown once per person in each browser: check again when someone else signs in here.
+  const signedIn = !!me;
+  const tutorialUser = me?.userId;
+  useEffect(() => {
+    if (signedIn) setTutorialOpen(!tutorialSeen(tutorialUser));
+  }, [signedIn, tutorialUser]);
   const [chatOpen, setChatOpen] = useState(false);
   const chatOpenRef = useRef(false);
   chatOpenRef.current = chatOpen;
@@ -827,8 +837,43 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
     return out;
   }, [tree]);
 
+  // "Snap into line": a dragged card lines up with its spouse / siblings when it comes close to their row
+  const [snapOn, setSnapOn] = useState(() => localStorage.getItem(SNAP_KEY) !== '0'); // on unless turned off in this browser
+  const snapRef = useRef(snapOn);
+  snapRef.current = snapOn;
+  const toggleSnap = () => {
+    localStorage.setItem(SNAP_KEY, snapOn ? '0' : '1');
+    setSnapOn(!snapOn);
+  };
+  const mates = useMemo(() => rowMates(tree?.relationships ?? []), [tree?.relationships]);
+  const matesRef = useRef(mates);
+  matesRef.current = mates;
+  const dragIds = useRef(new Set<string>());
+  const snapGuide = useMemo(() => {
+    const moving = new Set(nodes.filter((n) => n.dragging).map((n) => n.id));
+    return snapOn && moving.size ? snapDragged(nodes, mates, moving).guide : null;
+  }, [nodes, mates, snapOn]);
+  /** Where dragged cards end up once snapped (what's saved and shared). */
+  const snapped = useCallback(
+    (dragged: PersonNode[]) => {
+      if (!snapRef.current) return dragged;
+      const ids = new Set(dragged.map((n) => n.id));
+      const all = (rf.getNodes() as PersonNode[]).map((n) => dragged.find((d) => d.id === n.id) ?? n);
+      return snapDragged(all, matesRef.current, ids).nodes.filter((n) => ids.has(n.id));
+    },
+    [rf],
+  );
+
   const onNodesChange = useCallback((changes: NodeChangeset<PersonNode>) => {
-    setNodes((ns) => changes.applyTo(ns));
+    setNodes((ns) => {
+      const next = changes.applyTo(ns);
+      if (!snapRef.current) return next;
+      const moving = new Set(next.filter((n) => n.dragging || dragIds.current.has(n.id)).map((n) => n.id));
+      return moving.size ? snapDragged(next, matesRef.current, moving).nodes : next;
+    });
+  }, []);
+  const onNodeDragStart: OnNodeDrag<PersonNode> = useCallback((_e, _n, dragged) => {
+    dragIds.current = new Set(dragged.map((n) => n.id));
   }, []);
 
   // Live-share card positions while dragging (throttled), commit on drop
@@ -839,18 +884,19 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
       if (now - lastDragSend.current < 60) return;
       lastDragSend.current = now;
       dragging.current = true;
-      asOneStep(() => dragged.forEach((n) => updatePerson(n.id, (p) => void (p.position = { ...n.position }))));
+      asOneStep(() => snapped(dragged).forEach((n) => updatePerson(n.id, (p) => void (p.position = { ...n.position }))));
       dragging.current = false;
     },
-    [updatePerson, asOneStep],
+    [updatePerson, asOneStep, snapped],
   );
   const onNodeDragStop: OnNodeDrag<PersonNode> = useCallback(
     (_e, _n, dragged) => {
       dragging.current = true;
-      asOneStep(() => dragged.forEach((n) => updatePerson(n.id, (p) => void (p.position = { ...n.position }))));
+      asOneStep(() => snapped(dragged).forEach((n) => updatePerson(n.id, (p) => void (p.position = { ...n.position }))));
       dragging.current = false;
+      setTimeout(() => dragIds.current.clear());
     },
-    [updatePerson, asOneStep],
+    [updatePerson, asOneStep, snapped],
   );
 
   const onConnect = useCallback((c: Connection) => {
@@ -1038,6 +1084,7 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
         }
       : null;
 
+  useToolbarFit(openPersonId, !!me && !!ctx); // once the board is on screen
   if (!me) return <ProfileDialog me={null} onSave={setMe} />;
   if (!ctx) return <div className="loading">Loading…</div>;
 
@@ -1058,11 +1105,17 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
           nodeTypes={nodeTypes}
           edgeTypes={edgeTypes}
           onNodesChange={onNodesChange}
+          onNodeDragStart={onNodeDragStart}
           onNodeDrag={onNodeDrag}
           onNodeDragStop={onNodeDragStop}
           onNodeClick={(_e, n) => openPerson(n.id)}
           onPaneClick={() => openPerson(null)}
-          onEdgeClick={(_e, edge) => setRelDialog({ mode: 'edit', relId: edge.id })}
+          onEdgeClick={(e, edge) => {
+            // Wait a moment before opening, so a double-click (reset the line) doesn't also open the relationship.
+            window.clearTimeout(edgeClickTimer.current);
+            if (e.detail > 1) return;
+            edgeClickTimer.current = window.setTimeout(() => setRelDialog({ mode: 'edit', relId: edge.id }), 260);
+          }}
           onConnect={onConnect}
           connectionMode={ConnectionMode.Loose}
           deleteKeyCode={null}
@@ -1076,7 +1129,29 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
           proOptions={{ hideAttribution: true }}
         >
           <Background gap={24} color="#d9cfbf" />
-          <Controls position="bottom-left" showInteractive={false} />
+          <Controls position="bottom-left" showInteractive={false}>
+            <ControlButton
+              className={`snap-toggle${snapOn ? ' on' : ''}`}
+              onClick={toggleSnap}
+              title={snapOn ? 'Snap into line: on (cards line up with their family)' : 'Snap into line: off'}
+              aria-label="Snap cards into line"
+              aria-pressed={snapOn}
+            >
+              <SnapIcon />
+            </ControlButton>
+          </Controls>
+          {snapGuide && (
+            <ViewportPortal>
+              <div
+                className={`snap-guide${snapGuide.overlap ? ' overlap' : ''}`}
+                style={{
+                  transform: `translate(${snapGuide.x1}px, ${snapGuide.top}px)`,
+                  width: snapGuide.x2 - snapGuide.x1,
+                  height: snapGuide.bottom - snapGuide.top,
+                }}
+              />
+            </ViewportPortal>
+          )}
           {!openPersonId && <MiniMap position="bottom-right" pannable zoomable nodeColor="#e9dfc9" />}
           <PeerCursors />
 
@@ -1202,7 +1277,7 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
       {photoOpen && <PhotoImportDialog onCreate={createFromPhoto} onClose={() => setPhotoOpen(false)} />}
       <ConfirmHost />
       {templatesOpen && <TemplatesDialog onClose={() => setTemplatesOpen(false)} />}
-      {tutorialOpen && <TutorialDialog onClose={() => setTutorialOpen(false)} />}
+      {tutorialOpen && <TutorialDialog userId={me.userId} onClose={() => setTutorialOpen(false)} />}
       {binOpen && (
         <RecycleBinDialog
           bin={ctx.tree.bin ?? []}
@@ -1263,20 +1338,91 @@ function SaveIndicator({ save, onSave, readOnly }: { save: SaveState; onSave: ()
   );
 }
 
-/** True while the browser says it has a network connection. */
-function useBrowserOnline() {
-  const [online, setOnline] = useState(() => navigator.onLine);
+/**
+ * The toolbar (top left) never runs under the people / chat box (top right): it gets the room left of that box and
+ * wraps within it. The box changes width (labels, who's online, an open card pushing it left), so it's measured.
+ */
+function useToolbarFit(openPersonId: string | null, shown: boolean) {
   useEffect(() => {
-    const up = () => setOnline(true);
-    const down = () => setOnline(false);
-    window.addEventListener('online', up);
-    window.addEventListener('offline', down);
+    const right = document.querySelector<HTMLElement>('.react-flow__panel.people-online');
+    const bar = document.querySelector<HTMLElement>('.react-flow__panel.toolbar');
+    if (!right || !bar) return;
+    const fit = () => {
+      right.style.top = '';
+      right.classList.remove('compact');
+      const barLeft = bar.getBoundingClientRect().left;
+      const room = right.getBoundingClientRect().left - barLeft - 12;
+      if (room >= 220) {
+        bar.style.maxWidth = `${Math.floor(room)}px`;
+        return;
+      }
+      // not enough room side by side (narrow window with a card open): the box goes under the toolbar, without labels
+      const rightGap = parseFloat(right.style.marginRight) || 15;
+      bar.style.maxWidth = `${Math.max(180, Math.floor(window.innerWidth - barLeft - rightGap - 15))}px`;
+      right.classList.add('compact');
+      right.style.top = `${bar.offsetHeight + 8}px`;
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(right);
+    ro.observe(bar);
+    window.addEventListener('resize', fit);
+    right.addEventListener('transitionend', fit); // its margin slides when a card opens or closes
     return () => {
-      window.removeEventListener('online', up);
-      window.removeEventListener('offline', down);
+      ro.disconnect();
+      window.removeEventListener('resize', fit);
+      right.removeEventListener('transitionend', fit);
+    };
+  }, [openPersonId, shown]);
+}
+
+/** Where to check the connection: the database's server (any answer will do), else this site. */
+const PROBE_URL = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.replace(/\/$/, '') ?? location.origin;
+
+/**
+ * True while there's a network connection. The browser's own "offline" can be wrong (some phone hotspots and
+ * tethered connections, VPNs, Firefox deciding it's offline), so when it says offline we check for ourselves every
+ * few seconds and believe that instead. Its flag is also re-read regularly, in case an "online" event was missed.
+ */
+function useOnline() {
+  const [browserOnline, setBrowserOnline] = useState(() => navigator.onLine);
+  const [reachable, setReachable] = useState<boolean | null>(null);
+  useEffect(() => {
+    const read = () => setBrowserOnline(navigator.onLine);
+    window.addEventListener('online', read);
+    window.addEventListener('offline', read);
+    const t = window.setInterval(read, 3000);
+    return () => {
+      window.removeEventListener('online', read);
+      window.removeEventListener('offline', read);
+      window.clearInterval(t);
     };
   }, []);
-  return online;
+  useEffect(() => {
+    setReachable(null);
+    if (browserOnline) return;
+    let stopped = false;
+    const probe = async () => {
+      const c = new AbortController();
+      const t = window.setTimeout(() => c.abort(), 4000);
+      try {
+        // no-cors: we only need to know something answered, not what it said
+        await fetch(`${PROBE_URL}/?online-check=${Date.now()}`, { mode: 'no-cors', cache: 'no-store', signal: c.signal });
+        if (!stopped) setReachable(true);
+      } catch {
+        if (!stopped) setReachable(false);
+      } finally {
+        window.clearTimeout(t);
+      }
+    };
+    void probe();
+    const t = window.setInterval(probe, 5000);
+    return () => {
+      stopped = true;
+      window.clearInterval(t);
+    };
+  }, [browserOnline]);
+  return browserOnline || reachable === true;
 }
 
 /**
@@ -1284,7 +1430,7 @@ function useBrowserOnline() {
  * seconds) the whole page is blocked behind a centred notice, so nobody makes changes that can't be saved or shared.
  */
 function OfflineBanner({ link }: { link: LinkStatus }) {
-  const online = useBrowserOnline();
+  const online = useOnline();
   const [slow, setSlow] = useState(false);
   useEffect(() => {
     if (link !== 'connecting') return setSlow(false);

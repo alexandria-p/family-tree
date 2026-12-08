@@ -48,6 +48,7 @@ textarea { resize: vertical; }
 .save { border: none; font-size: 12px; color: var(--muted); }
 .save-dirty { color: #b26b00; }
 .save-error { color: #b3261e; }
+.people-online.compact .me-label, .people-online.compact .chat-btn .label { display: none; }
 .people-online { display: flex; gap: 4px; align-items: center; padding: 5px 6px; transition: margin 0.2s; }
 .me-btn { display: flex; align-items: center; gap: 6px; border: none; padding: 2px 6px 2px 2px; }
 .legend { display: flex; gap: 14px; max-width: 520px; padding: 6px 12px; font-size: 12px; align-items: center; flex-wrap: wrap; }
@@ -186,6 +187,10 @@ button.add.section-add:disabled { opacity: 0.5; cursor: default; }
 .pfield.peer-editing { box-shadow: 0 0 0 2px var(--peer); background: color-mix(in srgb, var(--peer) 7%, white); padding: 4px; margin: 4px -4px; }
 .pfield-peers { position: absolute; top: -10px; right: 4px; display: flex; gap: 2px; }
 .fdate { display: grid; grid-template-columns: 58px 1fr 80px auto; gap: 6px; align-items: center; }
+/* Empty fields look the same everywhere: placeholders and a select still on its "Month" prompt share one grey. */
+input::placeholder, textarea::placeholder { color: #8c8c8c; opacity: 1; }
+.fdate select.empty { color: #8c8c8c; }
+.fdate select.empty option { color: var(--ink); }
 .fdate .est { display: flex; gap: 4px; align-items: center; font-size: 12px; color: var(--muted); white-space: nowrap; }
 .fdate .est input { width: auto; }
 .item { border: 1px solid var(--line); border-radius: 8px; padding: 4px 10px 8px; margin: 8px 0; background: #fdfbf7; }
@@ -261,6 +266,14 @@ button.add.section-add:disabled { opacity: 0.5; cursor: default; }
 /* keep React Flow's own controls looking native */
 .react-flow__controls button { padding: 0; border-radius: 0; border: none; border-bottom: 1px solid #eee; width: 28px; height: 28px; }
 .react-flow__controls button svg { max-width: 14px; max-height: 14px; }
+.react-flow__controls button.snap-toggle svg { fill: none; max-width: 18px; max-height: 18px; }
+.react-flow__controls button.snap-toggle.on { background: var(--accent); color: #fff; }
+/* Snap guide: the gap between two lined-up cards, dashed along their top and bottom, with a bracket at each card */
+.snap-guide { position: absolute; left: 0; top: 0; box-sizing: border-box; border-top: 2px dashed #e8590c; border-bottom: 2px dashed #e8590c; pointer-events: none; z-index: 5; }
+.snap-guide::before, .snap-guide::after { content: ''; position: absolute; top: -2px; bottom: -2px; width: 10px; border: 2.5px solid #e8590c; }
+.snap-guide::before { left: -4px; border-left: none; border-radius: 0 3px 3px 0; }
+.snap-guide::after { right: -4px; border-right: none; border-radius: 3px 0 0 3px; }
+.snap-guide.overlap::before, .snap-guide.overlap::after { display: none; }
 .legend { margin-left: 60px; }
 
 /* draggable line segments */
@@ -367,10 +380,6 @@ button, .chip, summary, a { touch-action: manipulation; } /* no double-tap zoom 
 /* tutorial wizard */
 .modal.tutorial { width: 760px; display: flex; flex-direction: column; }
 .tutorial-head { display: flex; align-items: center; gap: 10px; margin: -8px -8px 6px 0; }
-.tutorial-parts { display: inline-flex; border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
-.tutorial-parts button { border: 0; border-radius: 0; background: #fff; min-height: 0; padding: 4px 12px; font-size: 13px; color: var(--muted); }
-.tutorial-parts button + button { border-left: 1px solid var(--line); }
-.tutorial-parts button.on { background: var(--accent); color: #fff; }
 .tutorial-checkpoint { text-align: center; padding: 28px 12px 8px; max-width: 520px; margin: 0 auto; }
 .tutorial-checkpoint-icon { font-size: 44px; }
 .tutorial-shot { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--bg); aspect-ratio: 16 / 9; display: grid; place-items: center; }

@@ -13,6 +13,8 @@ export interface TutorialStep {
   image?: string;
   /** Extra tips shown only on touch screens */
   touch?: string;
+  /** Extra tips shown only with a mouse (not on touch screens) */
+  desktop?: string;
   /** Shown only if they choose to carry on to the advanced tutorial */
   advanced?: boolean;
 }
@@ -26,45 +28,56 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     touch: 'Drag with one finger to move, pinch to zoom.',
   },
   {
+    id: 'move',
+    title: 'Arrange the tree',
+    image: 'move.gif',
+    body: ['Drag cards wherever you like; lines follow. Drag a line to tidy it, double-click to reset it.'],
+    touch: 'Press and move your finger to drag a card. A quick tap opens it.',
+    desktop: 'Hold Shift and drag across the board to select several cards, then drag them together.',
+  },
+  {
+    id: 'connect',
+    title: 'Connect people',
+    image: 'connect.gif',
+    body: [
+      'Drag from a dot on one card to another card, then choose how they\'re related. Or open a card and use "+ Add relationship".',
+      'Click a line once to edit the relationship; double-click it to put it back where it was.',
+    ],
+    touch: 'Tap a dot on one card, then a dot on the other.',
+  },
+  {
     id: 'new-card',
     title: 'Add a card',
     image: 'new-card.jpg',
     body: ['Click "+ New card" and fill in what you know. Everything saves by itself.', 'Made a mistake? Click the Undo arrow, or press Ctrl+Z.'],
   },
   {
-    id: 'connect',
-    title: 'Connect people',
-    image: 'connect.jpg',
-    body: ['Drag from a dot on one card to another card, then choose how they\'re related.', 'Or open a card and use "+ Add relationship".'],
-    touch: 'Tap a dot on one card, then a dot on the other.',
+    id: 'jobs',
+    title: 'Jobs',
+    image: 'jobs.jpg',
+    body: ['Open "Jobs" on a card and click "+ Add job". Dates, notes and documents are optional.'],
   },
   {
-    id: 'move',
-    title: 'Arrange the tree',
-    image: 'move.jpg',
-    body: ['Drag cards wherever you like; lines follow. Drag a line to tidy it, double-click to reset it.'],
-  },
-  {
-    id: 'sections',
-    title: 'Your own sections and fields',
-    image: 'sections.jpg',
-    body: ['On a card, click "+ Add section", then "+ Add field" for things like "Regiment" or a photo.'],
-  },
-  {
-    id: 'preferences',
-    title: 'Your profile',
-    image: 'preferences.jpg',
-    body: ['Click "You" at the top right to change your name, initials, colour and preferences.'],
-  },
-  {
-    id: 'details',
-    title: 'Fill in a card',
-    image: 'details.jpg',
+    id: 'attachments',
+    title: 'Documents and pictures',
+    image: 'attachments.jpg',
     body: [
-      'Click a card to open it. Dates can be just a year; tick "est." if it\'s a guess.',
-      '"Read" shows the card as plain text. Removing anything always asks first.',
+      'Add photos and files under "Documents". Click one to see it larger, or "Use as profile picture".',
+      'Use "+ From another person" to share one document between cards.',
     ],
-    touch: 'Tap "← Back to tree" when you\'re done.',
+  },
+  {
+    id: 'together',
+    title: 'Work together',
+    image: 'together.jpg',
+    body: ['Everyone shares one tree and sees changes as they happen. Who\'s on shows at the top right, with their initials on the card they\'re editing.'],
+  },
+  {
+    id: 'snap',
+    advanced: true,
+    title: 'Snap into line',
+    image: 'snap.gif',
+    body: ['Cards you drag line up with their partner or siblings when they come close. Turn it off or on with the button under + and −.'],
   },
   {
     id: 'photo',
@@ -77,18 +90,11 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     ],
   },
   {
-    id: 'family',
+    id: 'sections',
     advanced: true,
-    title: 'Immediate family',
-    image: 'family.jpg',
-    body: ['Every card lists parents, partners, children, siblings and more. Click a name to go there; ✎ or ✕ to change a connection.'],
-  },
-  {
-    id: 'jobs',
-    advanced: true,
-    title: 'Jobs',
-    image: 'jobs.jpg',
-    body: ['Open "Jobs" on a card and click "+ Add job". Dates, notes and documents are optional.'],
+    title: 'Your own sections and fields',
+    image: 'sections.jpg',
+    body: ['On a card, click "+ Add section", then "+ Add field" for things like "Regiment" or a photo.'],
   },
   {
     id: 'templates',
@@ -101,23 +107,6 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     ],
   },
   {
-    id: 'attachments',
-    advanced: true,
-    title: 'Documents and pictures',
-    image: 'attachments.jpg',
-    body: [
-      'Add photos and files under "Documents". Click one to see it larger, or "Use as profile picture".',
-      'Use "+ From another person" to share one document between cards.',
-    ],
-  },
-  {
-    id: 'together',
-    advanced: true,
-    title: 'Work together',
-    image: 'together.jpg',
-    body: ['Everyone shares one tree and sees changes as they happen. Who\'s on shows at the top right, with their initials on the card they\'re editing.'],
-  },
-  {
     id: 'chat',
     advanced: true,
     title: 'Chat and comments',
@@ -126,13 +115,6 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
       'Click "Chat" to talk to the family. Comment on a person from "Comments" at the bottom of their card.',
       'Type @ to mention someone or a card. A red "new" shows what you haven\'t read.',
     ],
-  },
-  {
-    id: 'signin',
-    advanced: true,
-    title: 'Signing in',
-    image: 'signin.jpg',
-    body: ['Sign in with your name and password. Untick "Remember me" on a shared computer. Forgot it? Ask whoever runs the site.'],
   },
   {
     id: 'bin',
@@ -148,9 +130,40 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     image: 'saving.jpg',
     body: ['Changes save automatically, and the whole tree is backed up every night.', '"Advanced" → "Export" downloads a copy.'],
   },
+  {
+    id: 'preferences',
+    advanced: true,
+    title: 'Your profile',
+    image: 'preferences.jpg',
+    body: ['Click "You" at the top right to change your name, initials, colour and preferences.'],
+  },
 ];
 
 export const BASIC_STEPS = TUTORIAL_STEPS.filter((s) => !s.advanced);
 export const ADVANCED_STEPS = TUTORIAL_STEPS.filter((s) => s.advanced);
 
-export const TUTORIAL_SEEN_KEY = 'ft-tutorial-seen';
+/**
+ * Browser note "seen the tutorial", one per person signed in on this browser: `ft-tutorial-seen:v<N>:<account id>`.
+ * To show everyone the tutorial again, bump TUTORIAL_VERSION: older notes are ignored and removed on the next load.
+ */
+export const TUTORIAL_VERSION = 1;
+const PREFIX = 'ft-tutorial-seen';
+const CURRENT = `${PREFIX}:v${TUTORIAL_VERSION}`;
+const seenKey = (userId?: string) => (userId ? `${CURRENT}:${userId}` : CURRENT);
+
+/** Remove notes from older tutorial versions (incl. the old browser-wide `ft-tutorial-seen`). */
+function dropOldNotes() {
+  for (const k of Object.keys(localStorage)) {
+    if ((k === PREFIX || k.startsWith(PREFIX + ':')) && k !== CURRENT && !k.startsWith(CURRENT + ':')) localStorage.removeItem(k);
+  }
+}
+
+/** Has this person seen this version of the tutorial in this browser? */
+export function tutorialSeen(userId?: string): boolean {
+  dropOldNotes();
+  return !!localStorage.getItem(seenKey(userId));
+}
+
+export function markTutorialSeen(userId?: string) {
+  localStorage.setItem(seenKey(userId), '1');
+}

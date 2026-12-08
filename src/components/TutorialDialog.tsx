@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ADVANCED_STEPS, BASIC_STEPS, TUTORIAL_SEEN_KEY, type TutorialStep } from '../tutorial';
+import { ADVANCED_STEPS, BASIC_STEPS, TUTORIAL_STEPS, markTutorialSeen, type TutorialStep } from '../tutorial';
 import { useIsTouch } from '../useMedia';
 
 type Part = 'basic' | 'checkpoint' | 'advanced';
@@ -8,7 +8,7 @@ type Part = 'basic' | 'checkpoint' | 'advanced';
  * Multi-page tutorial shown on top of the app. The basics come first; after them a page asks whether
  * to carry on to the advanced tutorial or stop there. The tabs at the top jump between the two.
  */
-export function TutorialDialog({ onClose }: { onClose: () => void }) {
+export function TutorialDialog({ userId, onClose }: { userId?: string; onClose: () => void }) {
   const [part, setPart] = useState<Part>('basic');
   const [i, setI] = useState(0);
   const isTouch = useIsTouch();
@@ -17,7 +17,7 @@ export function TutorialDialog({ onClose }: { onClose: () => void }) {
   const step: TutorialStep | undefined = part === 'checkpoint' ? undefined : steps[i];
 
   const close = () => {
-    localStorage.setItem(TUTORIAL_SEEN_KEY, '1');
+    markTutorialSeen(userId);
     onClose();
   };
   const open = (p: Part, n = 0) => {
@@ -36,6 +36,12 @@ export function TutorialDialog({ onClose }: { onClose: () => void }) {
     else if (part === 'advanced') open('checkpoint');
   };
   const atStart = part === 'basic' && i === 0;
+
+  // load every picture up front, so flicking through the pages shows each one at once
+  useEffect(() => {
+    const dir = `${import.meta.env.BASE_URL}tutorial/${window.matchMedia('(max-width: 640px)').matches ? 'phone/' : ''}`;
+    for (const s of TUTORIAL_STEPS) if (s.image) new Image().src = dir + s.image;
+  }, []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -65,16 +71,9 @@ export function TutorialDialog({ onClose }: { onClose: () => void }) {
         }}
       >
         <div className="tutorial-head">
-          <div className="tutorial-parts" role="tablist" aria-label="Tutorial part">
-            <button role="tab" aria-selected={part !== 'advanced'} className={part !== 'advanced' ? 'on' : ''} onClick={() => open('basic')}>
-              Basics
-            </button>
-            <button role="tab" aria-selected={part === 'advanced'} className={part === 'advanced' ? 'on' : ''} onClick={() => open('advanced')}>
-              Advanced
-            </button>
-          </div>
           {step && (
             <span className="muted small">
+              {part === 'advanced' ? 'Advanced · ' : ''}
               {i + 1} of {steps.length}
             </span>
           )}
@@ -87,7 +86,8 @@ export function TutorialDialog({ onClose }: { onClose: () => void }) {
         {step ? (
           <>
             {step.image && (
-              <picture className="tutorial-shot">
+              // keyed by page: a new <img>, never the last page's picture while the next one loads
+              <picture className="tutorial-shot" key={step.id}>
                 <source media="(max-width: 640px)" srcSet={`${import.meta.env.BASE_URL}tutorial/phone/${step.image}`} />
                 <img src={`${import.meta.env.BASE_URL}tutorial/${step.image}`} alt={step.title} />
               </picture>
@@ -96,7 +96,16 @@ export function TutorialDialog({ onClose }: { onClose: () => void }) {
             {step.body.map((p) => (
               <p key={p}>{p}</p>
             ))}
-            {isTouch && step.touch && <p className="tutorial-touch">👆 {step.touch}</p>}
+            {isTouch && step.touch && (
+              <p className="tutorial-touch">
+                <span aria-hidden="true">👆📱</span> <strong>Touch controls –</strong> {step.touch}
+              </p>
+            )}
+            {!isTouch && step.desktop && (
+              <p className="tutorial-touch">
+                <span aria-hidden="true">🖱️</span> <strong>Tip –</strong> {step.desktop}
+              </p>
+            )}
 
             <div className="tutorial-dots">
               {steps.map((s, n) => (
@@ -111,8 +120,8 @@ export function TutorialDialog({ onClose }: { onClose: () => void }) {
             </div>
             <h2>That's the basics</h2>
             <p>
-              <strong>View the advanced tutorial?</strong> It covers cards from photos, family, jobs, templates, documents, working together, chat, the
-              recycle bin and backups.
+              <strong>View the advanced tutorial?</strong> It covers snapping cards into line, cards from photos, your own sections and fields, section
+              templates, chat and comments, the recycle bin, saving and backups, and your profile.
             </p>
             <p className="muted small">You can open the tutorial again at any time with "View tutorial" at the top (the book button on a phone).</p>
           </div>

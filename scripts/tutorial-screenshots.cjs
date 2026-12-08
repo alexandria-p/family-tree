@@ -54,7 +54,7 @@ async function newUser(ctx, name, color, initials) {
   const page = await ctx.newPage();
   await page.addInitScript(
     ([name, color, initials]) => {
-      localStorage.setItem('ft-tutorial-seen', '1');
+      localStorage.setItem('ft-tutorial-seen:v1', '1');
       if (!sessionStorage.getItem('ft-me'))
         sessionStorage.setItem('ft-me', JSON.stringify({ id: name + Math.random(), name, color, initials }));
     },
@@ -136,55 +136,10 @@ async function capture(mode) {
   await shot('photo.jpg');
   await page.click('.modal button:has-text("Cancel")');
 
-  // details
-  await open("Mary Elizabeth");
-  await hl('.panel details.section');
-  await shot('details.jpg');
-
-  // connect: drag from Ruth's dot to Lily
-  await closePanel();
-  await fit();
-  if (phone) {
-    // phones don't zoom out far enough to drag between Ruth and Lily: use "+ Add relationship" on Ruth's card
-    await open('Ruth');
-    await page.click('.panel button.add:has-text("Add relationship")');
-  } else {
-    const fromName = 'Ruth';
-    await page.hover(`.card:has-text("${fromName}")`);
-    const from = await page.locator(`.react-flow__node:has-text("${fromName}") .react-flow__handle[data-handleid="right"]`).boundingBox();
-    const to = await page.locator('.react-flow__node:has-text("Lily") .react-flow__handle[data-handleid="left"]').boundingBox();
-    await page.mouse.move(from.x + 5, from.y + 5);
-    await page.mouse.down();
-    await page.mouse.move(to.x + 5, to.y + 5, { steps: 12 });
-    await page.mouse.up();
-  }
-  await page.waitForSelector('.modal');
-  await hl('.radio-list');
-  await shot('connect.jpg');
-  await page.click('.modal button:has-text("Cancel")');
-
-  // move: hover a draggable line segment
-  await closePanel();
-  await fit();
-  const seg = await page.evaluate(() => {
-    const r = [...document.querySelectorAll('.seg-handle.seg-y')]
-      .map((e) => e.getBoundingClientRect())
-      .filter((r) => r.left >= 0 && r.right <= innerWidth && r.top > 120 && r.bottom < innerHeight)
-      .sort((a, b) => b.width - a.width)[0];
-    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
-  });
-  await page.mouse.move(seg.x, seg.y);
-  await page.mouse.down();
-  await page.mouse.move(seg.x, seg.y - 18, { steps: 5 });
-  await shot('move.jpg');
-  await page.mouse.move(seg.x, seg.y, { steps: 3 });
-  await page.mouse.up();
-  await page.keyboard.press('Escape');
-
-  // immediate family
-  await open("Ruth");
-  await hl('.panel details.section:nth-of-type(2)');
-  await shot('family.jpg');
+  // connect and arrange: animations (see `animate` below), each recorded in a tab of its own
+  await animate(browser, mode, 'connect.gif', connectScene);
+  await animate(browser, mode, 'move.gif', arrangeScene);
+  await animate(browser, mode, 'snap.gif', snapScene);
 
   // jobs
   await open("Arthur “Art” James");
@@ -292,18 +247,6 @@ async function capture(mode) {
   await shot('preferences.jpg');
   await page.click('.modal button:has-text("Cancel")');
 
-  // signing in (the sign-in screen, shown via #preview-login since the screenshot build has no Supabase)
-  const login = await newUser(ctx, 'Alex Morgan', '#1c7ed6', 'AM');
-  await login.goto(URL + '#preview-login');
-  await login.waitForSelector('.auth-card');
-  await login.fill('#login-name', 'Sam Taylor');
-  await login.fill('#login-password', 'xxxxxxxxxxxxxxxx');
-  await login.click('text=Forgot password?');
-  await login.waitForTimeout(250);
-  await login.screenshot({ path: path.join(dir, 'signin.jpg'), type: 'jpeg', quality });
-  console.log('  ✓ signin.jpg');
-  await login.close();
-
   // saving: the Advanced menu (templates & backups, export, import)
   await page.click('.adv-menu > button');
   await hl('.adv-menu-list');
@@ -325,6 +268,168 @@ async function capture(mode) {
   await shot('bin.jpg');
 
   await browser.close();
+}
+
+// ---------- animations ----------
+
+/** A pointer drawn on the page (videos don't show the real one): an arrow on a computer, a fingertip on a phone. */
+function addPointer(phone) {
+  addEventListener('DOMContentLoaded', () => {
+    const c = document.createElement('div');
+    c.style.cssText = 'position:fixed;left:0;top:0;z-index:2147483647;pointer-events:none;transform:translate(-200px,-200px)';
+    c.innerHTML = phone
+      ? '<div style="width:36px;height:36px;margin:-18px 0 0 -18px;border-radius:50%;background:rgba(60,45,30,.3);border:2px solid rgba(255,255,255,.95);box-shadow:0 1px 5px rgba(0,0,0,.35);transition:transform .12s"></div>'
+      : '<svg width="26" height="26" viewBox="0 0 24 24" style="display:block;filter:drop-shadow(0 1px 2px rgba(0,0,0,.4));transition:transform .12s"><path d="M3 2l7 19 2.6-7.4L20 11z" fill="#111" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/></svg>';
+    document.body.appendChild(c);
+    const dot = c.firstElementChild;
+    const at = (e) => (c.style.transform = `translate(${e.clientX}px,${e.clientY}px)`);
+    addEventListener('mousemove', at, true);
+    addEventListener('pointermove', at, true);
+    addEventListener('mousedown', () => (dot.style.transform = 'scale(0.8)'), true);
+    addEventListener('mouseup', () => (dot.style.transform = ''), true);
+  });
+}
+
+/** Records a scene in a fresh tab and saves it as a looping GIF. */
+async function animate(browser, mode, file, scene) {
+  const { out: dir, ctx: ctxOpts } = MODES[mode];
+  const phone = mode === 'phone';
+  const vdir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'tut-video-'));
+  const { width, height } = ctxOpts.viewport;
+  const ctx = await browser.newContext({ ...ctxOpts, recordVideo: { dir: vdir, size: { width, height } } }); // videos are recorded at 1×
+  const t0 = Date.now();
+  const page = await newUser(ctx, 'Alex Morgan', '#1c7ed6');
+  await page.addInitScript(addPointer, phone);
+  await page.goto(URL);
+  await page.waitForSelector('.card');
+  if (phone) {
+    await page.click('.react-flow__controls-fitview');
+  }
+  await page.waitForTimeout(900);
+  const start = (Date.now() - t0) / 1000;
+  // the pointer, moved smoothly from wherever it is
+  let pos = { x: width / 2, y: height * 0.75 };
+  await page.mouse.move(pos.x, pos.y);
+  const go = async (x, y, steps = 18) => {
+    await page.mouse.move(x, y, { steps });
+    pos = { x, y };
+  };
+  const centre = async (loc, dx = 0, dy = 0) => {
+    const b = await loc.boundingBox();
+    return { x: b.x + b.width / 2 + dx, y: b.y + b.height / 2 + dy };
+  };
+  const tap = async (loc) => {
+    // below the fold (a phone): scroll it into view first, as a person would
+    if (!(await loc.evaluate((e) => { const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; }))) {
+      await loc.evaluate((e) => e.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+      await page.waitForTimeout(900);
+    }
+    const c = await centre(loc);
+    await go(c.x, c.y);
+    await page.waitForTimeout(250);
+    await page.mouse.down();
+    await page.waitForTimeout(120);
+    await page.mouse.up();
+  };
+  await scene({ page, phone, go, centre, tap, pos: () => pos });
+  await page.waitForTimeout(1800);
+  const video = page.video();
+  await ctx.close();
+  const src = await video.path();
+  const w = phone ? width : 960;
+  execSync(
+    `ffmpeg -loglevel error -y -ss ${start.toFixed(2)} -i "${src}" -vf "fps=12,scale=${w}:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=128:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle" -loop 0 "${path.join(dir, file)}"`,
+  );
+  fs.rmSync(vdir, { recursive: true, force: true });
+  console.log('  ✓', file);
+}
+
+/** Connect people: hover a card to see its dots, drag one to another card, say how they're related. */
+async function connectScene({ page, phone, go, centre, tap }) {
+  if (phone) {
+    // on a phone: open the card, "+ Add relationship", choose the person and how they're related
+    await tap(page.locator('.react-flow__node', { hasText: 'Lily' }).first());
+    await page.waitForSelector('.panel');
+    await page.waitForTimeout(700);
+    const add = page.locator('.panel button.add:has-text("Add relationship")');
+    await add.evaluate((e) => e.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+    await page.waitForTimeout(1200);
+    await tap(add);
+  } else {
+    const ruth = page.locator('.react-flow__node', { hasText: 'Ruth' }).first();
+    const c = await centre(ruth);
+    await go(c.x, c.y, 30); // hovering shows the card's dots
+    await page.waitForTimeout(1100);
+    const from = await centre(ruth.locator('.react-flow__handle[data-handleid="right"]'));
+    await go(from.x, from.y, 12);
+    await page.waitForTimeout(500);
+    await page.mouse.down();
+    await page.waitForTimeout(200);
+    const to = await centre(page.locator('.react-flow__node', { hasText: 'Lily' }).first().locator('.react-flow__handle[data-handleid="left"]'));
+    await go(to.x, to.y, 45);
+    await page.waitForTimeout(300);
+    await page.mouse.up();
+  }
+  await page.waitForSelector('.modal');
+  await page.waitForTimeout(900);
+  if (phone) {
+    await page.locator('.modal select').first().selectOption({ label: 'Ruth Carter' });
+    await page.waitForTimeout(700);
+  }
+  await tap(page.locator('.modal .radio-list label', { hasText: 'Unmarried couple' }).first());
+  await page.waitForTimeout(900);
+  await tap(page.locator('.modal .modal-actions button.primary'));
+  await page.waitForTimeout(phone ? 1500 : 1200);
+}
+
+/** Arrange the tree: drag a card somewhere else (its lines follow), then drag a part of a line. */
+async function arrangeScene({ page, phone, go, centre }) {
+  const card = page.locator('.react-flow__node', { hasText: 'Lily' }).first();
+  const c = await centre(card.locator('.card-body'));
+  await go(c.x, c.y, 30);
+  await page.waitForTimeout(500);
+  await page.mouse.down();
+  // (away from the screen's edge, which would scroll the board along)
+  await go(phone ? c.x - 70 : c.x + 90, c.y - 40, 40);
+  await page.waitForTimeout(150);
+  await page.mouse.up();
+  await page.waitForTimeout(1000);
+  // a horizontal part of a line: drag it down
+  const seg = await page.evaluate(() => {
+    const r = [...document.querySelectorAll('.seg-handle.seg-y')]
+      .map((e) => e.getBoundingClientRect())
+      .filter((r) => r.left >= 0 && r.right <= innerWidth && r.top > 140 && r.bottom < innerHeight - 60)
+      .sort((a, b) => b.width - a.width)[0];
+    return r && { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  });
+  if (!seg) return;
+  await go(seg.x, seg.y, 30);
+  await page.waitForTimeout(600);
+  await page.mouse.down();
+  await go(seg.x, seg.y + 45, 30);
+  await page.waitForTimeout(150);
+  await page.mouse.up();
+  await page.waitForTimeout(900);
+}
+
+/** Snap into line: show the button, pull a card out of its row, then bring it back near: it lines up again. */
+async function snapScene({ page, phone, go, centre, tap }) {
+  // snapping is on unless turned off: point at its button first
+  const btn = await centre(page.locator('.snap-toggle'));
+  await go(btn.x, btn.y, 30);
+  await page.waitForTimeout(1000);
+  const card = page.locator('.react-flow__node', { hasText: 'Thomas' }).first();
+  const c = await centre(card.locator('.card-body'));
+  await go(c.x, c.y, 30);
+  await page.waitForTimeout(400);
+  await page.mouse.down();
+  const far = phone ? 45 : 90;
+  await go(c.x + 10, c.y + far, 30); // out of line
+  await page.waitForTimeout(500);
+  await go(c.x + 20, c.y + (phone ? 8 : 16), 30); // close to the row again: it snaps, with a guide line
+  await page.waitForTimeout(1300);
+  await page.mouse.up();
+  await page.waitForTimeout(900);
 }
 
 /** A sample record card written with labels, for the photo screenshot. */
