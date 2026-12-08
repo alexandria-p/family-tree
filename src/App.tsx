@@ -1215,7 +1215,7 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
                 { icon: '📋', label: 'Templates & backups', hint: 'Section templates; restore a backup', onClick: () => setTemplatesOpen(true) },
                 { icon: '⬇', label: 'Export', hint: 'Download everything as one JSON file', onClick: doExport },
                 { icon: '⬆', label: 'Import', hint: 'Replace the tree with an export / backup file', onClick: () => importInput.current?.click() },
-                { icon: '📜', label: 'Board history', hint: "Everyone's changes to the tree, kept for good", onClick: () => setHistoryOpen('board') },
+                { icon: '📜', label: 'Board history', hint: "View everyone's changes to the tree", onClick: () => setHistoryOpen('board') },
                 ...(readOnly
                   ? []
                   : [
