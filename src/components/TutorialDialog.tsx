@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { markTutorialSeen } from '../prefs';
-import { ADVANCED_STEPS, BASIC_STEPS, TUTORIAL_STEPS, type TutorialStep } from '../tutorial';
+import { ADVANCED_STEPS, BASIC_STEPS, TUTORIAL_STEPS, TUTORIAL_SEEN_KEY, type TutorialStep } from '../tutorial';
 import { useIsTouch } from '../useMedia';
 
 type Part = 'basic' | 'checkpoint' | 'advanced';
@@ -18,7 +17,7 @@ export function TutorialDialog({ onClose }: { onClose: () => void }) {
   const step: TutorialStep | undefined = part === 'checkpoint' ? undefined : steps[i];
 
   const close = () => {
-    markTutorialSeen();
+    localStorage.setItem(TUTORIAL_SEEN_KEY, '1');
     onClose();
   };
   const open = (p: Part, n = 0) => {

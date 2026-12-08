@@ -60,7 +60,7 @@ import { TemplatesDialog } from './components/TemplatesDialog';
 import { ConfirmHost } from './components/ConfirmDialog';
 import { QuestionIcon, RedoIcon, TutorialIcon, UndoIcon } from './components/Icons';
 import { AdvancedMenu } from './components/AdvancedMenu';
-import { tutorialSeen } from './prefs';
+import { TUTORIAL_SEEN_KEY } from './tutorial';
 import { Avatar, PeerCursors } from './components/Presence';
 import { CoupleEdge, FamilyEdge } from './components/FamilyEdge';
 
@@ -115,7 +115,7 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
   const [photoOpen, setPhotoOpen] = useState(false);
   // shown automatically the first time someone uses the app in this browser
   const [templatesOpen, setTemplatesOpen] = useState(false);
-  const [tutorialOpen, setTutorialOpen] = useState(() => !tutorialSeen());
+  const [tutorialOpen, setTutorialOpen] = useState(() => !localStorage.getItem(TUTORIAL_SEEN_KEY));
   const [chatOpen, setChatOpen] = useState(false);
   const chatOpenRef = useRef(false);
   chatOpenRef.current = chatOpen;
