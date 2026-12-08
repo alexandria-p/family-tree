@@ -892,3 +892,10 @@ html[data-theme='dark'] .react-flow__edge-text { fill: var(--ink); }
 html[data-theme='dark'] .react-flow__minimap { background: var(--surface); }
 html[data-theme='dark'] input::placeholder, html[data-theme='dark'] textarea::placeholder, html[data-theme='dark'] .fdate select.empty { color: #7d7368; }
 html[data-theme='dark'] .react-flow { --xy-background-color: var(--bg); --xy-minimap-background-color: var(--surface); --xy-controls-button-background-color: var(--surface); --xy-controls-button-color: var(--ink); }
+/* ---------- change history (History → Everyone's changes; a card's History section) ---------- */
+.history-tabs { margin: 4px 0 10px; }
+.change-log > li { align-items: flex-start; }
+.change-log-more { margin-top: 8px; width: 100%; }
+.card-history .change-log { border-top: none; max-height: 360px; }
+.card-history .history-time { width: 74px; }
+.change-log-empty { margin: 6px 0; }

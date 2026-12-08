@@ -1,5 +1,5 @@
 import { diffTrees, same as sameCanonical } from './cloud';
-import { displayName, endReasonLabel, formatDate, unionTitle } from './model';
+import { displayName, endReasonLabel, formatDate, uid, unionTitle } from './model';
 import type { BinItem, FuzzyDate, Person, Relationship, SectionTemplate, Tree } from './types';
 
 /**
@@ -15,6 +15,10 @@ interface Snap {
   bin: Record<string, BinItem | null>;
 }
 export interface UndoEntry {
+  /** Stays the same as the step grows (typing in one box); names its row in the change history. */
+  id: string;
+  /** Not written to the change history ("Undo only this": the step it undid leaves the history instead). */
+  noLog?: boolean;
   before: Snap;
   after: Snap;
   at: number;
@@ -51,6 +55,7 @@ export function entryFor(prev: Tree, next: Tree): UndoEntry | null {
     bin: Object.fromEntries(bin.map((id) => [id, byId(t.bin, id)])),
   });
   return {
+    id: uid(),
     before: snap(prev),
     after: snap(next),
     at: Date.now(),
@@ -81,7 +86,7 @@ export function mergeEntries(a: UndoEntry, b: UndoEntry): UndoEntry {
   const before = side(a.before, b.before, true);
   const after = side(a.after, b.after, false);
   const keys = [Object.keys(after.people).sort().join(','), Object.keys(after.rels).sort().join(','), Object.keys(after.templates).sort().join(',')].join('|');
-  return { before, after, at: b.at, keys, merge: b.merge ?? a.merge };
+  return { id: a.id, before, after, at: b.at, keys, merge: b.merge ?? a.merge };
 }
 
 /** Equal as data (key order doesn't matter; missing = null). */
@@ -400,6 +405,17 @@ function personChanges(p0: Person | null, p1: Person | null, out: ChangeLine[]) 
 
 function relName(r: Relationship, nameOf: (id: string) => string) {
   return r.kind === 'parent' ? `${nameOf(r.parentId)} → ${nameOf(r.childId)} (parent)` : `${nameOf(r.aId)} & ${nameOf(r.bId)}`;
+}
+
+/** The cards a step touched (a connection counts for both people). */
+export function cardsOf(e: UndoEntry): string[] {
+  const ids = new Set([...Object.keys(e.before.people), ...Object.keys(e.after.people)]);
+  for (const r of [...Object.values(e.before.rels), ...Object.values(e.after.rels)]) {
+    if (!r) continue;
+    if (r.kind === 'parent') ids.add(r.parentId).add(r.childId);
+    else ids.add(r.aId).add(r.bId);
+  }
+  return [...ids];
 }
 
 /** Each field a step changed, with its value before and after. */

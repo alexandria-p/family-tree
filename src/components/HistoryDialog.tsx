@@ -2,6 +2,8 @@ import { RedoIcon, UndoIcon } from './Icons';
 import type { ChangeLine, UndoEntry } from '../undo';
 import { ago, clock } from './RecycleBinDialog';
 import { Portal } from './TemplatesDialog';
+import { useState } from 'react';
+import { ChangeLogList } from './ChangeHistory';
 
 /**
  * Advanced → History: this person's own recent changes (the undo list), newest at the top. Undone steps are
@@ -27,6 +29,7 @@ export function HistoryDialog({
   onClose: () => void;
 }) {
   const now = Date.now();
+  const [tab, setTab] = useState<'everyone' | 'mine'>('everyone');
   // future: the last one is the next to redo; shown furthest first so the list reads newest → oldest
   const redoable = future.map((e, i) => ({ e, steps: future.length - i }));
   const done = [...past].reverse().map((e, i) => ({ e, steps: i + 1 }));
@@ -35,9 +38,26 @@ export function HistoryDialog({
       <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
         <div className="modal history-dialog" role="dialog" aria-labelledby="history-title" onKeyDown={(e) => e.key === 'Escape' && onClose()}>
           <h2 id="history-title">🕘 History</h2>
+          <div className="view-tabs history-tabs" role="tablist">
+            <button role="tab" aria-selected={tab === 'everyone'} className={tab === 'everyone' ? 'on' : ''} onClick={() => setTab('everyone')}>
+              Everyone's changes
+            </button>
+            <button role="tab" aria-selected={tab === 'mine'} className={tab === 'mine' ? 'on' : ''} onClick={() => setTab('mine')}>
+              Undo my changes
+            </button>
+          </div>
+          {tab === 'everyone' ? (
+            <>
+              <p className="muted small">
+                Every change to the tree by anyone, kept for good, most recent at the top: cards added, moved, filled in or removed, connections and lines. Undone changes leave
+                the list. A card's own history is at the bottom of the card.
+              </p>
+              <ChangeLogList />
+            </>
+          ) : (
+          <>
           <p className="muted small">
-            Your own changes from the last hour, most recent at the top, with the time each was made (other people's aren't listed, and the list starts again when the page is
-            reloaded).
+            Your own changes from the last hour, most recent at the top, with the time each was made. Undo or redo them here.
           </p>
           {!past.length && !future.length ? (
             <p className="muted bin-empty">Nothing yet — your changes will be listed here.</p>
@@ -87,6 +107,8 @@ export function HistoryDialog({
             </ol>
             </>
           )}
+          </>
+          )}
           <div className="modal-actions">
             <button onClick={onClose}>Close</button>
           </div>
@@ -97,7 +119,7 @@ export function HistoryDialog({
 }
 
 /** "▸ Details": each field the step changed, with its old value crossed out and the new one. Collapsed at first. */
-function Details({ lines }: { lines: ChangeLine[] }) {
+export function Details({ lines }: { lines: ChangeLine[] }) {
   if (!lines.length) return null;
   return (
     <details className="history-details">

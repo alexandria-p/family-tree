@@ -48,6 +48,7 @@ import { ChatButton, ChatPanel, chatCanClose } from './components/ChatPanel';
 import type { ParsedRecord } from './ocr';
 import { useIsTouch, useMediaQuery } from './useMedia';
 import { rowMates, snapDragged, SNAP_KEY } from './snap';
+import { logStep, startChangeLog, unlogStep } from './changeLog';
 import { resolvedTheme, usePrefs } from './prefs';
 import { PersonCard, type PersonNode } from './components/PersonCard';
 import { DetailPanel, hasUnfinishedEdit, uploadFiles } from './components/DetailPanel';
@@ -56,7 +57,7 @@ import { PhotoImportDialog } from './components/PhotoImportDialog';
 import { ProfileDialog } from './components/ProfileDialog';
 import { TutorialDialog } from './components/TutorialDialog';
 import { StorageWarning } from './components/StorageWarning';
-import { changeDetails, describe, entryFor, undoOnly, mergeEntries, pushEntry, restore, stillAsLeft, typingIn, UNDO_MAX_AGE_MS, type UndoEntry } from './undo';
+import { cardsOf, changeDetails, describe, entryFor, undoOnly, mergeEntries, pushEntry, restore, stillAsLeft, typingIn, UNDO_MAX_AGE_MS, type UndoEntry } from './undo';
 import { binFileIds, binItemsFor, restoreFromBin } from './bin';
 import { RecycleBinDialog } from './components/RecycleBinDialog';
 import { HistoryDialog } from './components/HistoryDialog';
@@ -163,17 +164,27 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
     [],
   );
   const nameOf = useCallback((id: string) => displayName(treeRef.current?.people[id]), []);
+  const meRef = useRef(me);
+  meRef.current = me;
+  // ---------- change history (kept for good, everyone's): each undo step is a row; undoing takes it out ----------
+  useEffect(() => startChangeLog(cloud?.id ?? null, me?.userId), [cloud?.id, me?.userId]);
+  const logEntry = useCallback(
+    (e: UndoEntry) => {
+      if (e.noLog) return;
+      logStep({ id: e.id, authorName: meRef.current?.name ?? '', at: e.at, label: e.label ?? describe(e, nameOf), cardIds: cardsOf(e), details: changeDetails(e, nameOf) });
+    },
+    [nameOf],
+  );
   const remember = useCallback(
     (e: UndoEntry) => {
       e.label ??= describe(e, nameOf);
       history.current = pushEntry(history.current, e);
       future.current = [];
+      logEntry(history.current[history.current.length - 1]); // (grown into the last step, if it continues it)
       syncUndo();
     },
-    [syncUndo, nameOf],
+    [syncUndo, nameOf, logEntry],
   );
-  const meRef = useRef(me);
-  meRef.current = me;
   /** Set once `share` exists (it needs the live connection, which is set up further down). */
   const shareRef = useRef<(op: Op) => void>(() => {});
   /** Our own change, remembered so it can be undone. Anything it removed goes to the recycle bin. */
@@ -601,12 +612,14 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
       commit(next);
       publishUndo(cur, next);
       (dir === 'undo' ? future : history).current.push(e);
+      if (dir === 'undo') unlogStep(e.id);
+      else logEntry(e);
       syncUndo();
       setOpenPersonId((o) => (o && next.people[o] ? o : null));
       if (!quiet) showFlash(`${dir === 'undo' ? 'Undone' : 'Redone'}: ${e.label ?? ''}`.replace(/: $/, ''));
       return true;
     },
-    [readOnly, commit, publishUndo, syncUndo],
+    [readOnly, commit, publishUndo, syncUndo, logEntry],
   );
 
   // Ctrl+Z / ⌘Z undo, Ctrl+Shift+Z / Ctrl+Y redo. Inside a text box the browser's own text undo is used.
@@ -655,6 +668,8 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
         return void tellUser('Nothing to undo', `"${e.label ?? 'That change'}" has already been undone.`);
       }
       step.label = `Undid only: ${e.label ?? 'a change'}`;
+      step.noLog = true; // the step it undid leaves the change history instead
+      unlogStep(e.id);
       remember(step);
       commit(next);
       publishUndo(cur, next);

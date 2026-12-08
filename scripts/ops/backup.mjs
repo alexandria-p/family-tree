@@ -61,7 +61,7 @@ for (const t of trees) {
     if (/PGRST205|Could not find the table/.test(String(e?.message))) return [];
     throw e;
   };
-  const [people, rels, tpls, bin, members, chat, chatReads] = await Promise.all([
+  const [people, rels, tpls, bin, members, chat, chatReads, changeLog] = await Promise.all([
     db.rows('people', q),
     db.rows('relationships', q),
     db.rows('section_templates', q),
@@ -69,6 +69,7 @@ for (const t of trees) {
     db.rows('tree_members', q),
     db.rows('chat_messages', q).catch(orEmpty),
     db.rows('chat_reads', q).catch(orEmpty),
+    db.rows('change_log', q).catch(orEmpty),
   ]);
   const files = {};
   for (const f of await db.listFiles(t.id)) {
@@ -96,6 +97,8 @@ for (const t of trees) {
     chat: chat.map((m) => ({ id: m.id, authorId: m.author_id, createdAt: m.created_at, ...m.data })),
     // what each person had read (for the unread counts)
     chatReads: chatReads.map((r) => ({ userId: r.user_id, lastReadAt: r.last_read_at, chatReadAt: r.chat_read_at ?? null, seen: r.seen ?? [] })),
+    // the change history (who changed what, when; migration 0009)
+    changeLog: changeLog.map((r) => ({ id: r.id, authorId: r.author_id, cardIds: r.card_ids ?? [], createdAt: r.created_at, updatedAt: r.updated_at, ...r.data })),
     // Same shape as the app's Export file (src/storage.ts exportTree) → restorable with Import.
     export: {
       format: 'family-tree-export',

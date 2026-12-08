@@ -141,7 +141,7 @@ if (pubKey && url) {
       if (s.body.disable_signup !== true) open.push('anyone can make an account — turn off "Allow new users to sign up" (Authentication → Sign In / Providers)');
       if (s.body.external?.anonymous_users === true) open.push('anonymous sign-ins are on — turn off "Allow anonymous sign-ins" (Authentication → Sign In / Providers)');
     }
-    for (const t of ['trees', 'tree_members', 'people', 'relationships', 'section_templates', 'profiles', 'heartbeat', 'orphan_files', 'bin_items', 'chat_messages', 'chat_reads']) {
+    for (const t of ['trees', 'tree_members', 'people', 'relationships', 'section_templates', 'profiles', 'heartbeat', 'orphan_files', 'bin_items', 'chat_messages', 'chat_reads', 'change_log']) {
       const r = await asVisitor(`/rest/v1/${t}?select=*&limit=1`);
       if (leaked(r)) open.push(`the ${t} table can be read without signing in`);
       else if (r.ok) warn(`Signed-out visitors may query the ${t} table (it returned nothing, but should refuse)`);
