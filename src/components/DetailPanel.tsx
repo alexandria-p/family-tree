@@ -149,6 +149,19 @@ const genderIcon = (p: Person) => ({ female: '♀', male: '♂', other: '⚥', u
 /** The view last chosen with the Edit / Read switch, kept while the page is open (cards opened next use it). */
 let chosenView: 'edit' | 'read' | null = null;
 
+/** The card's "History" section (collapsed at first): a button that slides the card's history in. */
+function CardHistorySection({ onOpen }: { onOpen: () => void }) {
+  return (
+    <details className="section card-history">
+      <summary>History</summary>
+      <p className="muted small">Every change to this card, by anyone: who made it, when, and what changed.</p>
+      <button className="view-history" onClick={onOpen}>
+        <span aria-hidden="true">🕘</span> View history <span className="view-history-arrow" aria-hidden="true">›</span>
+      </button>
+    </details>
+  );
+}
+
 const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 
 export function DetailPanel({ personId, onClose }: { personId: string; onClose: () => void }) {
@@ -233,9 +246,7 @@ export function DetailPanel({ personId, onClose }: { personId: string; onClose: 
             <>
               <CardReadView person={p} />
               <CardComments person={p} />
-              <button className="view-history" onClick={() => setHistory('open')}>
-                <span aria-hidden="true">🕘</span> View history <span className="view-history-arrow" aria-hidden="true">›</span>
-              </button>
+              <CardHistorySection onOpen={() => setHistory('open')} />
             </>
           ) : (
           <>
@@ -289,9 +300,7 @@ export function DetailPanel({ personId, onClose }: { personId: string; onClose: 
           {/* always the last section: every file on this card, wherever it's used */}
           <AttachmentsSection person={p} up={up} />
           <CardComments person={p} />
-          <button className="view-history" onClick={() => setHistory('open')}>
-            <span aria-hidden="true">🕘</span> View history <span className="view-history-arrow" aria-hidden="true">›</span>
-          </button>
+          <CardHistorySection onOpen={() => setHistory('open')} />
 
           <div className="panel-footer danger-zone">
             <h4>Danger zone</h4>

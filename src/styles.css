@@ -904,25 +904,27 @@ html[data-theme='dark'] .react-flow { --xy-background-color: var(--bg); --xy-min
 .change-day-head { position: sticky; top: 0; z-index: 1; margin: 0; padding: 8px 2px 4px; background: var(--surface); font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
 .change-list { list-style: none; margin: 0 0 4px; padding: 0; }
 .change-row { display: flex; align-items: flex-start; gap: 10px; padding: 8px 6px; border-radius: 10px; }
-.change-row:hover { background: var(--tint); }
 .change-row .avatar { margin-top: 1px; cursor: default; }
 .change-body { flex: 1; min-width: 0; }
 .change-top { display: flex; align-items: baseline; gap: 10px; }
 .change-label { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.35; }
 .change-time { flex: none; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.change-foot { display: flex; align-items: flex-start; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
-.change-foot .history-details { flex: 1 1 160px; margin-top: 0; font-size: 13.5px; }
-.change-foot .history-details[open] { flex-basis: 100%; order: 2; }
-.change-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-left: auto; }
-.change-actions button { font-size: 12.5px; padding: 3px 9px; min-height: 0; border-radius: 14px; display: inline-flex; align-items: center; gap: 4px; }
+.change-foot { display: flex; align-items: baseline; gap: 4px 14px; flex-wrap: wrap; margin-top: 3px; }
+.change-foot .history-details { flex: none; margin-top: 0; font-size: 13.5px; }
+.change-foot .history-details[open] { flex-basis: 100%; }
+.change-actions { display: flex; gap: 2px 14px; flex-wrap: wrap; align-items: baseline; }
+.change-actions button { border: none; background: none; padding: 0; min-height: 0; font-size: 13.5px; color: var(--accent); display: inline-flex; align-items: center; gap: 4px; }
+.change-actions button:hover { text-decoration: underline; }
 .change-actions button svg { width: 13px; height: 13px; }
+.change-actions button { font-weight: 600; }
+@media (pointer: coarse) { .change-actions button { padding: 6px 0; } }
 .change-row.undone .change-label, .change-row.undone .avatar { opacity: 0.55; }
 .change-log-more { margin-top: 8px; width: 100%; }
 /* "View history" on a card, and the history page that slides over the card panel */
 .panel { overflow: hidden; }
 .panel > * { transition: transform 0.23s ease, opacity 0.23s ease; }
 .panel.history-on > :not(.panel-history) { transform: translateX(-22%); opacity: 0.35; pointer-events: none; }
-button.view-history { display: flex; align-items: center; gap: 8px; width: 100%; margin-top: 14px; padding: 11px 14px; border-radius: 10px; background: var(--tint); font-size: 15px; text-align: left; }
+button.view-history { display: flex; align-items: center; gap: 8px; width: 100%; margin: 4px 0 10px; padding: 11px 14px; border-radius: 10px; background: var(--tint); font-size: 15px; text-align: left; }
 button.view-history:hover { border-color: var(--accent); }
 .view-history-arrow { margin-left: auto; font-size: 20px; line-height: 1; color: var(--muted); }
 .panel-history {

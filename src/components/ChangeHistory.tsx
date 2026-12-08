@@ -58,7 +58,7 @@ export function byDay<T extends { at: number }>(rows: T[], now: number): { day: 
 
 /**
  * One change: the colour circle and initials of who made it (hover for their name), what happened, when, and
- * "Details". `actions` (undo / redo buttons) sit on the Details line, on the right.
+ * "Details". `actions` (undo / redo links) come first on the line below, then Details, so opening Details never moves them.
  */
 export function ChangeRow({
   who,
@@ -92,8 +92,8 @@ export function ChangeRow({
         </div>
         {(details.length > 0 || actions) && (
           <div className="change-foot">
-            <Details lines={details} />
             {actions && <span className="change-actions">{actions}</span>}
+            <Details lines={details} />
           </div>
         )}
       </div>
