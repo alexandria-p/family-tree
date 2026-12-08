@@ -11,6 +11,8 @@ export interface BoardCtx {
   openPersonId: string | null;
   /** A viewer: can look at the tree but not change it. */
   readOnly: boolean;
+  /** "Snap into line" is on: dragged cards, and dragged lines, line up with their family's. */
+  snapOn: boolean;
   updatePerson: (id: string, fn: (p: Person) => void) => void;
   addPerson: (p: Person) => void;
   deletePerson: (id: string) => void;

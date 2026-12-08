@@ -1,4 +1,4 @@
-import { useRef, useState, type PointerEvent as RPointerEvent, type MouseEvent as RMouseEvent } from 'react';
+import { useEffect, useRef, useState, type PointerEvent as RPointerEvent, type MouseEvent as RMouseEvent } from 'react';
 import { BaseEdge, useInternalNode, useReactFlow, type Edge, type EdgeProps } from '@xyflow/react';
 import { useBoard } from '../context';
 
@@ -10,12 +10,31 @@ import { useBoard } from '../context';
 type Axis = 'x' | 'y';
 type Drag = { key: string; delta: number } | null;
 
+/** How close (board units) a dragged line has to come to a sibling's line to snap level with it. */
+const LINE_SNAP = 12;
+
+/**
+ * Where each parent → child line's horizontal part currently is, so a dragged one can snap level with its
+ * siblings' (lines from the same parent). Kept up to date as the lines draw.
+ */
+const buses = new Map<string, { owner: string; parents: string[]; y: number }>();
+
+function siblingBusNear(id: string, owner: string, parents: string[], y: number): number | null {
+  let best: number | null = null;
+  for (const [other, b] of buses) {
+    if (other === id || b.owner === owner || !b.parents.some((p) => parents.includes(p))) continue;
+    if (Math.abs(b.y - y) <= LINE_SNAP && (best === null || Math.abs(b.y - y) < Math.abs(best - y))) best = b.y;
+  }
+  return best;
+}
+
 function useSegmentDrag() {
   const rf = useReactFlow();
   const [drag, setDrag] = useState<Drag>(null);
   const suppressClick = useRef(false);
 
-  const handle = (key: string, axis: Axis, base: number, commit: (v: number | undefined) => void) => ({
+  /** `snap` can adjust the dragged distance (e.g. to line up with a sibling's line). */
+  const handle = (key: string, axis: Axis, base: number, commit: (v: number | undefined) => void, snap?: (delta: number) => number) => ({
     className: `seg-handle nopan nodrag seg-${axis}`,
     onPointerDown: (e: RPointerEvent<SVGPathElement>) => {
       if (e.button !== 0) return;
@@ -27,8 +46,9 @@ function useSegmentDrag() {
       let delta = 0;
       let dragged = false;
       const move = (ev: PointerEvent) => {
-        delta = ((axis === 'x' ? ev.clientX : ev.clientY) - start) / zoom;
-        if (Math.abs(delta) > 2) dragged = true;
+        const raw = ((axis === 'x' ? ev.clientX : ev.clientY) - start) / zoom;
+        if (Math.abs(raw) > 2) dragged = true;
+        delta = snap ? snap(raw) : raw;
         setDrag({ key, delta });
       };
       const up = () => {
@@ -36,7 +56,7 @@ function useSegmentDrag() {
         setDrag(null);
         // any real drag (even one that ends where it started) must not count as a click
         if (dragged) suppressClick.current = true;
-        if (Math.abs(delta) > 2) commit(Math.round(base + delta));
+        if (dragged && Math.abs(delta) > 0.5) commit(Math.round(base + delta));
       };
       el.addEventListener('pointermove', move);
       el.addEventListener('pointerup', up, { once: true });
@@ -116,7 +136,8 @@ export type FamilyEdgeType = Edge<FamilyEdgeData, 'family'>;
 const STUB = 12;
 
 export function FamilyEdge({ id, source, sourceX, sourceY, targetX, targetY, data, style, interactionWidth }: EdgeProps<FamilyEdgeType>) {
-  const { updateRoute } = useBoard();
+  const { updateRoute, snapOn } = useBoard();
+  useEffect(() => () => void buses.delete(id), [id]);
   const { handle, live } = useSegmentDrag();
   const a = useInternalNode(source);
   const b = useInternalNode(data?.otherParentId ?? '');
@@ -146,6 +167,17 @@ export function FamilyEdge({ id, source, sourceX, sourceY, targetX, targetY, dat
   const busY = hi > lo ? Math.min(hi, Math.max(lo, autoBus + busDy)) : autoBus + busDy;
   const dropX = S.x + dropDx;
   const riseX = T.x + endDx;
+  const parents = data.otherParentId ? [source, data.otherParentId] : [source];
+  buses.set(id, { owner: data.routeOwnerId, parents, y: busY });
+  /** Snap the dragged bus level with a sibling's when it comes close. */
+  const snapBus = (delta: number) => {
+    if (!snapOn) return delta;
+    const base = data.busDy ?? 0;
+    const raw = autoBus + base + delta;
+    const y = hi > lo ? Math.min(hi, Math.max(lo, raw)) : raw; // where it's drawn
+    const near = siblingBusNear(id, data.routeOwnerId, parents, y);
+    return near === null ? delta : near - autoBus - base;
+  };
 
   const d: string[] = [`M ${S.x} ${S.y}`];
   if (dropDx) d.push(`V ${S.y + STUB}`, `H ${dropX}`);
@@ -163,7 +195,7 @@ export function FamilyEdge({ id, source, sourceX, sourceY, targetX, targetY, dat
       <path d={`M ${dropX} ${dropTop} V ${busY}`} {...handle('dropDx', 'x', data.dropDx ?? 0, (v) => updateRoute(owner, { dropDx: v }))}>
         <title>Drag left or right · double-click to reset</title>
       </path>
-      <path d={`M ${dropX} ${busY} H ${riseX}`} {...handle('busDy', 'y', data.busDy ?? 0, (v) => updateRoute(owner, { busDy: v }))}>
+      <path d={`M ${dropX} ${busY} H ${riseX}`} {...handle('busDy', 'y', data.busDy ?? 0, (v) => updateRoute(owner, { busDy: v }), snapBus)}>
         <title>Drag up or down · double-click to reset</title>
       </path>
       <path d={`M ${riseX} ${busY} V ${riseBottom}`} {...handle('endDx', 'x', data.endDx ?? 0, (v) => updateRoute(id, { endDx: v }))}>

@@ -77,7 +77,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     advanced: true,
     title: 'Snap into line',
     image: 'snap.gif',
-    body: ['Cards you drag line up with their partner or siblings when they come close. Turn it off or on with the button under + and −.'],
+    body: ['Cards you drag line up with their partner or siblings when they come close, and lines to siblings line up with each other. Turn it off or on with the button under + and −.'],
   },
   {
     id: 'photo',
