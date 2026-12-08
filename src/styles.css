@@ -266,6 +266,9 @@ input::placeholder, textarea::placeholder { color: #8c8c8c; opacity: 1; }
 /* keep React Flow's own controls looking native */
 .react-flow__controls button { padding: 0; border-radius: 0; border: none; border-bottom: 1px solid #eee; width: 28px; height: 28px; }
 .react-flow__controls button svg { max-width: 14px; max-height: 14px; }
+.react-flow__controls button.snap-toggle svg { fill: none; max-width: 18px; max-height: 18px; }
+.react-flow__controls button.snap-toggle.on { background: var(--accent); color: #fff; }
+.snap-guide { position: absolute; left: 0; top: -1px; height: 2px; background: #e8590c; opacity: 0.55; border-radius: 1px; pointer-events: none; }
 .legend { margin-left: 60px; }
 
 /* draggable line segments */

@@ -9,6 +9,8 @@ import {
   ReactFlow,
   ReactFlowProvider,
   useReactFlow,
+  ControlButton,
+  ViewportPortal,
   type Connection,
   type Edge,
   type NodeChangeset,
@@ -45,6 +47,7 @@ import { ChatContext, useChatState } from './chat';
 import { ChatButton, ChatPanel, chatCanClose } from './components/ChatPanel';
 import type { ParsedRecord } from './ocr';
 import { useIsTouch, useMediaQuery } from './useMedia';
+import { rowMates, snapDragged, SNAP_KEY } from './snap';
 import { PersonCard, type PersonNode } from './components/PersonCard';
 import { DetailPanel, hasUnfinishedEdit, uploadFiles } from './components/DetailPanel';
 import { RelationshipDialog } from './components/RelationshipDialog';
@@ -58,7 +61,7 @@ import { RecycleBinDialog } from './components/RecycleBinDialog';
 import { HistoryDialog } from './components/HistoryDialog';
 import { TemplatesDialog } from './components/TemplatesDialog';
 import { ConfirmHost } from './components/ConfirmDialog';
-import { QuestionIcon, RedoIcon, TutorialIcon, UndoIcon } from './components/Icons';
+import { QuestionIcon, RedoIcon, SnapIcon, TutorialIcon, UndoIcon } from './components/Icons';
 import { AdvancedMenu } from './components/AdvancedMenu';
 import { tutorialSeen } from './tutorial';
 import { Avatar, PeerCursors } from './components/Presence';
@@ -834,8 +837,43 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
     return out;
   }, [tree]);
 
+  // "Snap into line": a dragged card lines up with its spouse / siblings when it comes close to their row
+  const [snapOn, setSnapOn] = useState(() => localStorage.getItem(SNAP_KEY) !== '0'); // on unless turned off in this browser
+  const snapRef = useRef(snapOn);
+  snapRef.current = snapOn;
+  const toggleSnap = () => {
+    localStorage.setItem(SNAP_KEY, snapOn ? '0' : '1');
+    setSnapOn(!snapOn);
+  };
+  const mates = useMemo(() => rowMates(tree?.relationships ?? []), [tree?.relationships]);
+  const matesRef = useRef(mates);
+  matesRef.current = mates;
+  const dragIds = useRef(new Set<string>());
+  const snapGuide = useMemo(() => {
+    const moving = new Set(nodes.filter((n) => n.dragging).map((n) => n.id));
+    return snapOn && moving.size ? snapDragged(nodes, mates, moving).guide : null;
+  }, [nodes, mates, snapOn]);
+  /** Where dragged cards end up once snapped (what's saved and shared). */
+  const snapped = useCallback(
+    (dragged: PersonNode[]) => {
+      if (!snapRef.current) return dragged;
+      const ids = new Set(dragged.map((n) => n.id));
+      const all = (rf.getNodes() as PersonNode[]).map((n) => dragged.find((d) => d.id === n.id) ?? n);
+      return snapDragged(all, matesRef.current, ids).nodes.filter((n) => ids.has(n.id));
+    },
+    [rf],
+  );
+
   const onNodesChange = useCallback((changes: NodeChangeset<PersonNode>) => {
-    setNodes((ns) => changes.applyTo(ns));
+    setNodes((ns) => {
+      const next = changes.applyTo(ns);
+      if (!snapRef.current) return next;
+      const moving = new Set(next.filter((n) => n.dragging || dragIds.current.has(n.id)).map((n) => n.id));
+      return moving.size ? snapDragged(next, matesRef.current, moving).nodes : next;
+    });
+  }, []);
+  const onNodeDragStart: OnNodeDrag<PersonNode> = useCallback((_e, _n, dragged) => {
+    dragIds.current = new Set(dragged.map((n) => n.id));
   }, []);
 
   // Live-share card positions while dragging (throttled), commit on drop
@@ -846,18 +884,19 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
       if (now - lastDragSend.current < 60) return;
       lastDragSend.current = now;
       dragging.current = true;
-      asOneStep(() => dragged.forEach((n) => updatePerson(n.id, (p) => void (p.position = { ...n.position }))));
+      asOneStep(() => snapped(dragged).forEach((n) => updatePerson(n.id, (p) => void (p.position = { ...n.position }))));
       dragging.current = false;
     },
-    [updatePerson, asOneStep],
+    [updatePerson, asOneStep, snapped],
   );
   const onNodeDragStop: OnNodeDrag<PersonNode> = useCallback(
     (_e, _n, dragged) => {
       dragging.current = true;
-      asOneStep(() => dragged.forEach((n) => updatePerson(n.id, (p) => void (p.position = { ...n.position }))));
+      asOneStep(() => snapped(dragged).forEach((n) => updatePerson(n.id, (p) => void (p.position = { ...n.position }))));
       dragging.current = false;
+      setTimeout(() => dragIds.current.clear());
     },
-    [updatePerson, asOneStep],
+    [updatePerson, asOneStep, snapped],
   );
 
   const onConnect = useCallback((c: Connection) => {
@@ -1066,6 +1105,7 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
           nodeTypes={nodeTypes}
           edgeTypes={edgeTypes}
           onNodesChange={onNodesChange}
+          onNodeDragStart={onNodeDragStart}
           onNodeDrag={onNodeDrag}
           onNodeDragStop={onNodeDragStop}
           onNodeClick={(_e, n) => openPerson(n.id)}
@@ -1089,7 +1129,22 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
           proOptions={{ hideAttribution: true }}
         >
           <Background gap={24} color="#d9cfbf" />
-          <Controls position="bottom-left" showInteractive={false} />
+          <Controls position="bottom-left" showInteractive={false}>
+            <ControlButton
+              className={`snap-toggle${snapOn ? ' on' : ''}`}
+              onClick={toggleSnap}
+              title={snapOn ? 'Snap into line: on (cards line up with their family)' : 'Snap into line: off'}
+              aria-label="Snap cards into line"
+              aria-pressed={snapOn}
+            >
+              <SnapIcon />
+            </ControlButton>
+          </Controls>
+          {snapGuide && (
+            <ViewportPortal>
+              <div className="snap-guide" style={{ transform: `translate(${snapGuide.x1}px, ${snapGuide.y}px)`, width: snapGuide.x2 - snapGuide.x1 }} />
+            </ViewportPortal>
+          )}
           {!openPersonId && <MiniMap position="bottom-right" pannable zoomable nodeColor="#e9dfc9" />}
           <PeerCursors />
 

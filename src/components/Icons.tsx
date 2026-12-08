@@ -80,3 +80,14 @@ export function ChatIcon() {
     </svg>
   );
 }
+
+/** Two cards sitting on one line: "snap cards into line". */
+export function SnapIcon() {
+  return (
+    <svg className="icon-svg" {...base} style={{ fill: 'none' }}>
+      <rect x="2.5" y="8" width="7" height="8" rx="1.5" />
+      <rect x="14.5" y="8" width="7" height="8" rx="1.5" />
+      <path d="M1 12h1.5M9.5 12h5M21.5 12H23" strokeDasharray="2 1.5" />
+    </svg>
+  );
+}

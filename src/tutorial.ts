@@ -36,7 +36,10 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     id: 'connect',
     title: 'Connect people',
     image: 'connect.gif',
-    body: ['Drag from a dot on one card to another card, then choose how they\'re related.', 'Or open a card and use "+ Add relationship".'],
+    body: [
+      'Drag from a dot on one card to another card, then choose how they\'re related. Or open a card and use "+ Add relationship".',
+      'Click a line once to edit the relationship; double-click it to put it back where it was.',
+    ],
     touch: 'Tap a dot on one card, then a dot on the other.',
   },
   {
@@ -67,10 +70,11 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     body: ['Everyone shares one tree and sees changes as they happen. Who\'s on shows at the top right, with their initials on the card they\'re editing.'],
   },
   {
-    id: 'preferences',
-    title: 'Your profile',
-    image: 'preferences.jpg',
-    body: ['Click "You" at the top right to change your name, initials, colour and preferences.'],
+    id: 'snap',
+    advanced: true,
+    title: 'Snap into line',
+    image: 'snap.gif',
+    body: ['Cards you drag line up with their partner or siblings when they come close. Turn it off or on with the button under + and −.'],
   },
   {
     id: 'photo',
@@ -122,6 +126,13 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     title: 'Saving and backups',
     image: 'saving.jpg',
     body: ['Changes save automatically, and the whole tree is backed up every night.', '"Advanced" → "Export" downloads a copy.'],
+  },
+  {
+    id: 'preferences',
+    advanced: true,
+    title: 'Your profile',
+    image: 'preferences.jpg',
+    body: ['Click "You" at the top right to change your name, initials, colour and preferences.'],
   },
 ];
 

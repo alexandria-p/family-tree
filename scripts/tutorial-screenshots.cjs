@@ -139,6 +139,7 @@ async function capture(mode) {
   // connect and arrange: animations (see `animate` below), each recorded in a tab of its own
   await animate(browser, mode, 'connect.gif', connectScene);
   await animate(browser, mode, 'move.gif', arrangeScene);
+  await animate(browser, mode, 'snap.gif', snapScene);
 
   // jobs
   await open("Arthur “Art” James");
@@ -407,6 +408,26 @@ async function arrangeScene({ page, phone, go, centre }) {
   await page.mouse.down();
   await go(seg.x, seg.y + 45, 30);
   await page.waitForTimeout(150);
+  await page.mouse.up();
+  await page.waitForTimeout(900);
+}
+
+/** Snap into line: show the button, pull a card out of its row, then bring it back near: it lines up again. */
+async function snapScene({ page, phone, go, centre, tap }) {
+  // snapping is on unless turned off: point at its button first
+  const btn = await centre(page.locator('.snap-toggle'));
+  await go(btn.x, btn.y, 30);
+  await page.waitForTimeout(1000);
+  const card = page.locator('.react-flow__node', { hasText: 'Thomas' }).first();
+  const c = await centre(card.locator('.card-body'));
+  await go(c.x, c.y, 30);
+  await page.waitForTimeout(400);
+  await page.mouse.down();
+  const far = phone ? 45 : 90;
+  await go(c.x + 10, c.y + far, 30); // out of line
+  await page.waitForTimeout(500);
+  await go(c.x + 20, c.y + (phone ? 8 : 16), 30); // close to the row again: it snaps, with a guide line
+  await page.waitForTimeout(1300);
   await page.mouse.up();
   await page.waitForTimeout(900);
 }

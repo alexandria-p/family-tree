@@ -115,8 +115,8 @@ export function TutorialDialog({ userId, onClose }: { userId?: string; onClose: 
             </div>
             <h2>That's the basics</h2>
             <p>
-              <strong>View the advanced tutorial?</strong> It covers cards from photos, your own sections and fields, section templates, chat and
-              comments, the recycle bin, and saving and backups.
+              <strong>View the advanced tutorial?</strong> It covers snapping cards into line, cards from photos, your own sections and fields, section
+              templates, chat and comments, the recycle bin, saving and backups, and your profile.
             </p>
             <p className="muted small">You can open the tutorial again at any time with "View tutorial" at the top (the book button on a phone).</p>
           </div>
