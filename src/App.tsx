@@ -60,7 +60,7 @@ import { TemplatesDialog } from './components/TemplatesDialog';
 import { ConfirmHost } from './components/ConfirmDialog';
 import { QuestionIcon, RedoIcon, TutorialIcon, UndoIcon } from './components/Icons';
 import { AdvancedMenu } from './components/AdvancedMenu';
-import { TUTORIAL_SEEN_KEY } from './tutorial';
+import { tutorialSeen } from './prefs';
 import { Avatar, PeerCursors } from './components/Presence';
 import { CoupleEdge, FamilyEdge } from './components/FamilyEdge';
 
@@ -115,7 +115,7 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
   const [photoOpen, setPhotoOpen] = useState(false);
   // shown automatically the first time someone uses the app in this browser
   const [templatesOpen, setTemplatesOpen] = useState(false);
-  const [tutorialOpen, setTutorialOpen] = useState(() => !localStorage.getItem(TUTORIAL_SEEN_KEY));
+  const [tutorialOpen, setTutorialOpen] = useState(() => !tutorialSeen());
   const [chatOpen, setChatOpen] = useState(false);
   const chatOpenRef = useRef(false);
   chatOpenRef.current = chatOpen;
@@ -1038,6 +1038,7 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
         }
       : null;
 
+  useToolbarFit(openPersonId, !!me && !!ctx); // once the board is on screen
   if (!me) return <ProfileDialog me={null} onSave={setMe} />;
   if (!ctx) return <div className="loading">Loading…</div>;
 
@@ -1263,20 +1264,91 @@ function SaveIndicator({ save, onSave, readOnly }: { save: SaveState; onSave: ()
   );
 }
 
-/** True while the browser says it has a network connection. */
-function useBrowserOnline() {
-  const [online, setOnline] = useState(() => navigator.onLine);
+/**
+ * The toolbar (top left) never runs under the people / chat box (top right): it gets the room left of that box and
+ * wraps within it. The box changes width (labels, who's online, an open card pushing it left), so it's measured.
+ */
+function useToolbarFit(openPersonId: string | null, shown: boolean) {
   useEffect(() => {
-    const up = () => setOnline(true);
-    const down = () => setOnline(false);
-    window.addEventListener('online', up);
-    window.addEventListener('offline', down);
+    const right = document.querySelector<HTMLElement>('.react-flow__panel.people-online');
+    const bar = document.querySelector<HTMLElement>('.react-flow__panel.toolbar');
+    if (!right || !bar) return;
+    const fit = () => {
+      right.style.top = '';
+      right.classList.remove('compact');
+      const barLeft = bar.getBoundingClientRect().left;
+      const room = right.getBoundingClientRect().left - barLeft - 12;
+      if (room >= 220) {
+        bar.style.maxWidth = `${Math.floor(room)}px`;
+        return;
+      }
+      // not enough room side by side (narrow window with a card open): the box goes under the toolbar, without labels
+      const rightGap = parseFloat(right.style.marginRight) || 15;
+      bar.style.maxWidth = `${Math.max(180, Math.floor(window.innerWidth - barLeft - rightGap - 15))}px`;
+      right.classList.add('compact');
+      right.style.top = `${bar.offsetHeight + 8}px`;
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(right);
+    ro.observe(bar);
+    window.addEventListener('resize', fit);
+    right.addEventListener('transitionend', fit); // its margin slides when a card opens or closes
     return () => {
-      window.removeEventListener('online', up);
-      window.removeEventListener('offline', down);
+      ro.disconnect();
+      window.removeEventListener('resize', fit);
+      right.removeEventListener('transitionend', fit);
+    };
+  }, [openPersonId, shown]);
+}
+
+/** Where to check the connection: the database's server (any answer will do), else this site. */
+const PROBE_URL = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.replace(/\/$/, '') ?? location.origin;
+
+/**
+ * True while there's a network connection. The browser's own "offline" can be wrong (some phone hotspots and
+ * tethered connections, VPNs, Firefox deciding it's offline), so when it says offline we check for ourselves every
+ * few seconds and believe that instead. Its flag is also re-read regularly, in case an "online" event was missed.
+ */
+function useOnline() {
+  const [browserOnline, setBrowserOnline] = useState(() => navigator.onLine);
+  const [reachable, setReachable] = useState<boolean | null>(null);
+  useEffect(() => {
+    const read = () => setBrowserOnline(navigator.onLine);
+    window.addEventListener('online', read);
+    window.addEventListener('offline', read);
+    const t = window.setInterval(read, 3000);
+    return () => {
+      window.removeEventListener('online', read);
+      window.removeEventListener('offline', read);
+      window.clearInterval(t);
     };
   }, []);
-  return online;
+  useEffect(() => {
+    setReachable(null);
+    if (browserOnline) return;
+    let stopped = false;
+    const probe = async () => {
+      const c = new AbortController();
+      const t = window.setTimeout(() => c.abort(), 4000);
+      try {
+        // no-cors: we only need to know something answered, not what it said
+        await fetch(`${PROBE_URL}/?online-check=${Date.now()}`, { mode: 'no-cors', cache: 'no-store', signal: c.signal });
+        if (!stopped) setReachable(true);
+      } catch {
+        if (!stopped) setReachable(false);
+      } finally {
+        window.clearTimeout(t);
+      }
+    };
+    void probe();
+    const t = window.setInterval(probe, 5000);
+    return () => {
+      stopped = true;
+      window.clearInterval(t);
+    };
+  }, [browserOnline]);
+  return browserOnline || reachable === true;
 }
 
 /**
@@ -1284,7 +1356,7 @@ function useBrowserOnline() {
  * seconds) the whole page is blocked behind a centred notice, so nobody makes changes that can't be saved or shared.
  */
 function OfflineBanner({ link }: { link: LinkStatus }) {
-  const online = useBrowserOnline();
+  const online = useOnline();
   const [slow, setSlow] = useState(false);
   useEffect(() => {
     if (link !== 'connecting') return setSlow(false);

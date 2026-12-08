@@ -48,6 +48,7 @@ textarea { resize: vertical; }
 .save { border: none; font-size: 12px; color: var(--muted); }
 .save-dirty { color: #b26b00; }
 .save-error { color: #b3261e; }
+.people-online.compact .me-label, .people-online.compact .chat-btn .label { display: none; }
 .people-online { display: flex; gap: 4px; align-items: center; padding: 5px 6px; transition: margin 0.2s; }
 .me-btn { display: flex; align-items: center; gap: 6px; border: none; padding: 2px 6px 2px 2px; }
 .legend { display: flex; gap: 14px; max-width: 520px; padding: 6px 12px; font-size: 12px; align-items: center; flex-wrap: wrap; }
@@ -367,10 +368,6 @@ button, .chip, summary, a { touch-action: manipulation; } /* no double-tap zoom 
 /* tutorial wizard */
 .modal.tutorial { width: 760px; display: flex; flex-direction: column; }
 .tutorial-head { display: flex; align-items: center; gap: 10px; margin: -8px -8px 6px 0; }
-.tutorial-parts { display: inline-flex; border: 1px solid var(--line); border-radius: 16px; overflow: hidden; }
-.tutorial-parts button { border: 0; border-radius: 0; background: #fff; min-height: 0; padding: 4px 12px; font-size: 13px; color: var(--muted); }
-.tutorial-parts button + button { border-left: 1px solid var(--line); }
-.tutorial-parts button.on { background: var(--accent); color: #fff; }
 .tutorial-checkpoint { text-align: center; padding: 28px 12px 8px; max-width: 520px; margin: 0 auto; }
 .tutorial-checkpoint-icon { font-size: 44px; }
 .tutorial-shot { border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: var(--bg); aspect-ratio: 16 / 9; display: grid; place-items: center; }

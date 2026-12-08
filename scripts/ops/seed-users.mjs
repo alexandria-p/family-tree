@@ -4,6 +4,8 @@
  *
  *   node scripts/ops/seed-users.mjs                    create missing users, profiles, the tree and memberships
  *   node scripts/ops/seed-users.mjs --reset <username> set that person's password back to SEED_PASSWORD
+ *   node scripts/ops/seed-users.mjs --show-tutorial <username>[,<username>…]
+ *                                                     show them the tutorial again the next time they open the site
  *
  * SEED_USERS is JSON shaped like supabase/seed-users.example.json (kept in a GitHub secret so no family names are
  * in the repo; a local supabase/seed-users.json is used if the variable isn't set — it's gitignored).
@@ -77,6 +79,30 @@ if (resetIdx > -1) {
     'reset password',
   );
   summary(`### 🔑 Password reset for ${user.user_metadata?.name ?? who}\nThey can sign in with the SEED_PASSWORD password${mustChange ? ' and will be asked to choose a new one' : ''}.`);
+  process.exit(0);
+}
+
+// --show-tutorial <username>[,<username>…]: their profile says "not seen yet" (profiles.settings.tutorialSeen)
+const tutIdx = process.argv.indexOf('--show-tutorial');
+if (tutIdx > -1) {
+  const names = (process.argv[tutIdx + 1] || '').split(',').map((x) => x.trim()).filter(Boolean);
+  if (!names.length) throw new Error('Give one or more usernames, separated by commas');
+  const done = [];
+  for (const who of names) {
+    const p = people.find((x) => x.username === usernameFrom(who) || x.email === who.toLowerCase());
+    const user = existing.get(p?.email ?? `${usernameFrom(who)}@${domain}`);
+    if (!user) throw new Error(`No user "${who}". Usernames: ${people.map((x) => x.username).join(', ')}`);
+    const { data, error } = await sb.from('profiles').select('settings').eq('id', user.id).maybeSingle();
+    if (error) throw new Error(`read profile: ${error.message}`);
+    if (!data) {
+      done.push(`${user.user_metadata?.name ?? who} (no profile yet: they'll see it anyway)`);
+      continue;
+    }
+    check(await sb.from('profiles').update({ settings: { ...(data.settings ?? {}), tutorialSeen: false } }).eq('id', user.id), 'update profile');
+    done.push(user.user_metadata?.name ?? who);
+  }
+  summary(`### 🎓 Tutorial shown again
+The next time they open the site: ${done.join(', ')}.`);
   process.exit(0);
 }
 
