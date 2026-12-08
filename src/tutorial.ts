@@ -135,7 +135,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     advanced: true,
     title: 'Your profile',
     image: 'preferences.jpg',
-    body: ['Click "You" at the top right to change your name, initials, colour and preferences.'],
+    body: ['Click "You" at the top right to change your name, initials and colour, and preferences such as light or dark colours.'],
   },
 ];
 

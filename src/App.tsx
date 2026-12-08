@@ -48,6 +48,7 @@ import { ChatButton, ChatPanel, chatCanClose } from './components/ChatPanel';
 import type { ParsedRecord } from './ocr';
 import { useIsTouch, useMediaQuery } from './useMedia';
 import { rowMates, snapDragged, SNAP_KEY } from './snap';
+import { resolvedTheme, usePrefs } from './prefs';
 import { PersonCard, type PersonNode } from './components/PersonCard';
 import { DetailPanel, hasUnfinishedEdit, uploadFiles } from './components/DetailPanel';
 import { RelationshipDialog } from './components/RelationshipDialog';
@@ -101,6 +102,7 @@ interface Unsent {
 function Board({ initial, cloud, initialUnsaved }: AppProps) {
   const rf = useReactFlow();
   const isTouch = useIsTouch();
+  const dark = resolvedTheme(usePrefs().theme) === 'dark';
   const isPhone = useMediaQuery('(max-width: 640px)');
   const [me, setMe] = useState<Me | null>(() => loadMe());
   const [editingProfile, setEditingProfile] = useState(false);
@@ -1148,7 +1150,7 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
           fitViewOptions={{ padding: 0.2, minZoom: isPhone ? 0.6 : 0.1 }} // keep cards readable on phones; pan to see the rest
           proOptions={{ hideAttribution: true }}
         >
-          <Background gap={24} color="#d9cfbf" />
+          <Background gap={24} color={dark ? '#3b332b' : '#d9cfbf'} />
           <Controls position="bottom-left" showInteractive={false}>
             <ControlButton
               className={`snap-toggle${snapOn ? ' on' : ''}`}
@@ -1172,7 +1174,7 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
               />
             </ViewportPortal>
           )}
-          {!openPersonId && <MiniMap position="bottom-right" pannable zoomable nodeColor="#e9dfc9" />}
+          {!openPersonId && <MiniMap position="bottom-right" pannable zoomable nodeColor={dark ? '#4a4037' : '#e9dfc9'} maskColor={dark ? 'rgba(0, 0, 0, 0.45)' : undefined} />}
           <PeerCursors />
 
           <Panel position="top-left" className="toolbar">

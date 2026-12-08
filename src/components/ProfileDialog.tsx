@@ -5,7 +5,7 @@ import { PEER_COLORS, PEER_COLOR_NAMES, initials as deriveInitials, saveMe, type
 import { Avatar } from './Presence';
 import { supabase } from '../supabase';
 import { signOut } from './AuthGate';
-import { savePrefs, usePrefs } from '../prefs';
+import { applyTheme, savePrefs, usePrefs, type Theme } from '../prefs';
 
 /** "Your profile": name, initials and colour shown to collaborators. Saved in this browser. */
 export function ProfileDialog({ me, onSave, onClose }: { me: Me | null; onSave: (me: Me) => void; onClose?: () => void }) {
@@ -16,6 +16,16 @@ export function ProfileDialog({ me, onSave, onClose }: { me: Me | null; onSave: 
   const prefs = usePrefs();
   const [docsOpen, setDocsOpen] = useState(prefs.documentsOpen);
   const [cardView, setCardView] = useState(prefs.cardView);
+  const [theme, setTheme] = useState(prefs.theme);
+  /** Try a theme while choosing (put back on Cancel). */
+  const pickTheme = (t: Theme) => {
+    setTheme(t);
+    applyTheme(t);
+  };
+  const cancel = () => {
+    applyTheme(prefs.theme);
+    onClose?.();
+  };
   const [error, setError] = useState('');
   const submit = async () => {
     if (!name.trim()) return;
@@ -31,15 +41,15 @@ export function ProfileDialog({ me, onSave, onClose }: { me: Me | null; onSave: 
         if (error) return setError(`Couldn't save your profile: ${error.message}`);
       }
     }
-    if (docsOpen !== prefs.documentsOpen || cardView !== prefs.cardView) {
-      const err = await savePrefs({ documentsOpen: docsOpen, cardView });
+    if (docsOpen !== prefs.documentsOpen || cardView !== prefs.cardView || theme !== prefs.theme) {
+      const err = await savePrefs({ documentsOpen: docsOpen, cardView, theme });
       if (err) return setError(err);
     }
     onSave(next);
   };
 
   return (
-    <div className="modal-backdrop" onMouseDown={(e) => onClose && e.target === e.currentTarget && onClose()}>
+    <div className="modal-backdrop" onMouseDown={(e) => onClose && e.target === e.currentTarget && cancel()}>
       <form
         className="modal narrow"
         onSubmit={(e) => {
@@ -95,15 +105,26 @@ export function ProfileDialog({ me, onSave, onClose }: { me: Me | null; onSave: 
         {me && (
           <fieldset className="prefs">
             <legend>Preferences</legend>
-            <label className="check">
-              <input type="checkbox" checked={docsOpen} onChange={(e) => setDocsOpen(e.target.checked)} />
-              Show the Documents section open when I open a card
+            <label className="pref-row">
+              <span>Colours</span>
+              <select value={theme} onChange={(e) => pickTheme(e.target.value as Theme)}>
+                <option value="light">Light</option>
+                <option value="dark">Dark</option>
+                <option value="system">Match my device</option>
+              </select>
             </label>
             <label className="pref-row">
-              Open cards in
+              <span>Open cards in</span>
               <select value={cardView} onChange={(e) => setCardView(e.target.value as 'edit' | 'read')}>
                 <option value="edit">Edit view</option>
                 <option value="read">Read view</option>
+              </select>
+            </label>
+            <label className="pref-row">
+              <span>Documents section on a card</span>
+              <select value={docsOpen ? 'open' : 'closed'} onChange={(e) => setDocsOpen(e.target.value === 'open')}>
+                <option value="open">Open</option>
+                <option value="closed">Closed</option>
               </select>
             </label>
           </fieldset>
@@ -117,7 +138,7 @@ export function ProfileDialog({ me, onSave, onClose }: { me: Me | null; onSave: 
           )}
           <span className="spacer" />
           {onClose && (
-            <button type="button" onClick={onClose}>
+            <button type="button" onClick={cancel}>
               Cancel
             </button>
           )}
