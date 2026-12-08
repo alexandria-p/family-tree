@@ -48,6 +48,8 @@ import { ChatButton, ChatPanel, chatCanClose } from './components/ChatPanel';
 import type { ParsedRecord } from './ocr';
 import { useIsTouch, useMediaQuery } from './useMedia';
 import { rowMates, snapDragged, SNAP_KEY } from './snap';
+import { logStep, startChangeLog, unlogStep } from './changeLog';
+import { resolvedTheme, usePrefs } from './prefs';
 import { PersonCard, type PersonNode } from './components/PersonCard';
 import { DetailPanel, hasUnfinishedEdit, uploadFiles } from './components/DetailPanel';
 import { RelationshipDialog } from './components/RelationshipDialog';
@@ -55,7 +57,8 @@ import { PhotoImportDialog } from './components/PhotoImportDialog';
 import { ProfileDialog } from './components/ProfileDialog';
 import { TutorialDialog } from './components/TutorialDialog';
 import { StorageWarning } from './components/StorageWarning';
-import { changeDetails, describe, entryFor, undoOnly, mergeEntries, pushEntry, restore, stillAsLeft, typingIn, UNDO_MAX_AGE_MS, type UndoEntry } from './undo';
+import { DatabaseWarning } from './components/DatabaseWarning';
+import { cardsOf, changeDetails, describe, entryFor, undoOnly, mergeEntries, pushEntry, restore, stillAsLeft, typingIn, UNDO_MAX_AGE_MS, type UndoEntry } from './undo';
 import { binFileIds, binItemsFor, restoreFromBin } from './bin';
 import { RecycleBinDialog } from './components/RecycleBinDialog';
 import { HistoryDialog } from './components/HistoryDialog';
@@ -101,6 +104,7 @@ interface Unsent {
 function Board({ initial, cloud, initialUnsaved }: AppProps) {
   const rf = useReactFlow();
   const isTouch = useIsTouch();
+  const dark = resolvedTheme(usePrefs().theme) === 'dark';
   const isPhone = useMediaQuery('(max-width: 640px)');
   const [me, setMe] = useState<Me | null>(() => loadMe());
   const [editingProfile, setEditingProfile] = useState(false);
@@ -161,24 +165,34 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
     [],
   );
   const nameOf = useCallback((id: string) => displayName(treeRef.current?.people[id]), []);
+  const meRef = useRef(me);
+  meRef.current = me;
+  // ---------- change history (kept for good, everyone's): each undo step is a row; undoing takes it out ----------
+  useEffect(() => startChangeLog(cloud?.id ?? null, me?.userId), [cloud?.id, me?.userId]);
+  const logEntry = useCallback(
+    (e: UndoEntry) => {
+      if (e.noLog) return;
+      logStep({ id: e.id, authorName: meRef.current?.name ?? '', at: e.at, label: e.label ?? describe(e, nameOf), cardIds: cardsOf(e), details: changeDetails(e, nameOf) });
+    },
+    [nameOf],
+  );
   const remember = useCallback(
     (e: UndoEntry) => {
       e.label ??= describe(e, nameOf);
       history.current = pushEntry(history.current, e);
       future.current = [];
+      logEntry(history.current[history.current.length - 1]); // (grown into the last step, if it continues it)
       syncUndo();
     },
-    [syncUndo, nameOf],
+    [syncUndo, nameOf, logEntry],
   );
-  const meRef = useRef(me);
-  meRef.current = me;
   /** Set once `share` exists (it needs the live connection, which is set up further down). */
   const shareRef = useRef<(op: Op) => void>(() => {});
   /** Our own change, remembered so it can be undone. Anything it removed goes to the recycle bin. */
   const commitMine = useCallback(
-    (prev: Tree, given: Tree) => {
+    (prev: Tree, given: Tree, opts?: { noBin?: boolean }) => {
       let next = given;
-      const binned = binItemsFor(prev, next, meRef.current?.name);
+      const binned = opts?.noBin ? [] : binItemsFor(prev, next, meRef.current?.name);
       if (binned.length) {
         next = { ...next, bin: [...(next.bin ?? []), ...binned] };
         shareRef.current({ type: 'bin', upsert: binned, remove: [] });
@@ -521,8 +535,9 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
     [updateRelationships],
   );
 
+  /** `quiet`: an untouched new card going away — not put in the recycle bin, and whatever card is open stays open. */
   const deletePerson = useCallback(
-    (id: string) => {
+    (id: string, opts?: { quiet?: boolean }) => {
       if (readOnly) return;
       const cur = treeRef.current!;
       const victim = cur.people[id];
@@ -533,12 +548,13 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
       const removedRels = cur.relationships.filter((r) => !relationships.includes(r)).map((r) => r.id);
       // documents also used on other cards move to one of those cards instead of being deleted
       const { changed, keepFiles } = adoptLinkedDocs(cur, id);
-      commitMine(cur, { ...cur, people: { ...people, ...changed }, relationships });
+      commitMine(cur, { ...cur, people: { ...people, ...changed }, relationships }, { noBin: opts?.quiet });
       share({ type: 'person-delete', id });
       for (const person of Object.values(changed)) share({ type: 'person', person });
       if (removedRels.length) share({ type: 'rels', upsert: [], remove: removedRels });
       // deleted for good later, so undoing this brings the files back too
       retireFileIds((victim?.documents ?? []).flatMap(docFileIds).filter((f) => !keepFiles.has(f)));
+      if (opts?.quiet) return;
       setOpenPersonId(null);
       updatePresence({ openPersonId: null, field: null });
     },
@@ -597,12 +613,14 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
       commit(next);
       publishUndo(cur, next);
       (dir === 'undo' ? future : history).current.push(e);
+      if (dir === 'undo') unlogStep(e.id);
+      else logEntry(e);
       syncUndo();
       setOpenPersonId((o) => (o && next.people[o] ? o : null));
       if (!quiet) showFlash(`${dir === 'undo' ? 'Undone' : 'Redone'}: ${e.label ?? ''}`.replace(/: $/, ''));
       return true;
     },
-    [readOnly, commit, publishUndo, syncUndo],
+    [readOnly, commit, publishUndo, syncUndo, logEntry],
   );
 
   // Ctrl+Z / ⌘Z undo, Ctrl+Shift+Z / Ctrl+Y redo. Inside a text box the browser's own text undo is used.
@@ -651,6 +669,8 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
         return void tellUser('Nothing to undo', `"${e.label ?? 'That change'}" has already been undone.`);
       }
       step.label = `Undid only: ${e.label ?? 'a change'}`;
+      step.noLog = true; // the step it undid leaves the change history instead
+      unlogStep(e.id);
       remember(step);
       commit(next);
       publishUndo(cur, next);
@@ -730,6 +750,19 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
     },
     [updatePresence],
   );
+
+  // A card made with "+ New card" and closed (or left for another card) without any change is taken off the board again.
+  const untouchedNew = useRef<{ id: string; json: string } | null>(null);
+  useEffect(() => {
+    const fresh = untouchedNew.current;
+    if (!fresh || openPersonId === fresh.id) return;
+    untouchedNew.current = null;
+    const t = treeRef.current;
+    const p = t?.people[fresh.id];
+    if (!t || !p || withoutPosition(p) !== fresh.json) return;
+    if (t.relationships.some((r) => (r.kind === 'parent' ? r.parentId === p.id || r.childId === p.id : r.aId === p.id || r.bId === p.id))) return;
+    deletePerson(p.id, { quiet: true });
+  }, [openPersonId, deletePerson]);
 
   const focusPerson = useCallback(
     (id: string) => {
@@ -907,7 +940,7 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
   const addBlank = () => {
     const p = newPerson(viewportCenter());
     addPerson(p);
-    openPerson(p.id);
+    if (openPerson(p.id)) untouchedNew.current = { id: p.id, json: withoutPosition(p) };
   };
 
   const createFromPhoto = async (r: ParsedRecord, photo: File | null) => {
@@ -1133,7 +1166,7 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
           fitViewOptions={{ padding: 0.2, minZoom: isPhone ? 0.6 : 0.1 }} // keep cards readable on phones; pan to see the rest
           proOptions={{ hideAttribution: true }}
         >
-          <Background gap={24} color="#d9cfbf" />
+          <Background gap={24} color={dark ? '#3b332b' : '#d9cfbf'} />
           <Controls position="bottom-left" showInteractive={false}>
             <ControlButton
               className={`snap-toggle${snapOn ? ' on' : ''}`}
@@ -1157,7 +1190,7 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
               />
             </ViewportPortal>
           )}
-          {!openPersonId && <MiniMap position="bottom-right" pannable zoomable nodeColor="#e9dfc9" />}
+          {!openPersonId && <MiniMap position="bottom-right" pannable zoomable nodeColor={dark ? '#4a4037' : '#e9dfc9'} maskColor={dark ? 'rgba(0, 0, 0, 0.45)' : undefined} />}
           <PeerCursors />
 
           <Panel position="top-left" className="toolbar">
@@ -1203,8 +1236,11 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
             </button>
             <span className="sep" />
             <SaveIndicator save={save} onSave={saveNow} readOnly={readOnly} />
-            {/* just below the toolbar, only once file storage is nearly full */}
-            <StorageWarning />
+            {/* just below the toolbar, only once file storage or the database is nearly full */}
+            <div className="usage-warnings">
+              <StorageWarning />
+              <DatabaseWarning />
+            </div>
           </Panel>
 
           {cloud && <OfflineBanner link={link} />}
@@ -1466,4 +1502,10 @@ function OfflineBanner({ link }: { link: LinkStatus }) {
     </div>,
     document.body,
   );
+}
+
+/** A card as JSON, leaving out where it sits on the board (moving a new card doesn't count as filling it in). */
+function withoutPosition(p: Person): string {
+  const { position: _position, ...rest } = p;
+  return JSON.stringify(rest);
 }

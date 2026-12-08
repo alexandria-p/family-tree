@@ -10,9 +10,12 @@ export interface Prefs {
   documentsOpen: boolean;
   /** How a card opens: ready to edit, or laid out to read (default: edit). */
   cardView: 'edit' | 'read';
+  /** Light or dark colours, or whatever the device is set to (default: light). */
+  theme: Theme;
 }
+export type Theme = 'light' | 'dark' | 'system';
 
-const DEFAULTS: Prefs = { documentsOpen: true, cardView: 'edit' };
+const DEFAULTS: Prefs = { documentsOpen: true, cardView: 'edit', theme: 'light' };
 const KEY = 'ft-prefs';
 
 let current: Prefs = read();
@@ -29,8 +32,26 @@ function read(): Prefs {
 function set(next: Prefs) {
   current = next;
   localStorage.setItem(KEY, JSON.stringify(next));
+  applyTheme();
   listeners.forEach((l) => l());
 }
+
+// ---- theme: `data-theme` on <html> switches the colours (styles.css)
+const deviceDark = typeof matchMedia === 'function' ? matchMedia('(prefers-color-scheme: dark)') : null;
+/** The colours in use now: light or dark ("system" follows the device). */
+export function resolvedTheme(theme: Theme = current.theme): 'light' | 'dark' {
+  return theme === 'system' ? (deviceDark?.matches ? 'dark' : 'light') : theme;
+}
+export function applyTheme(theme: Theme = current.theme) {
+  document.documentElement.dataset.theme = resolvedTheme(theme);
+}
+applyTheme();
+deviceDark?.addEventListener('change', () => {
+  if (current.theme !== 'system') return;
+  current = { ...current }; // a new snapshot, so the board redraws in the new colours
+  applyTheme();
+  listeners.forEach((l) => l());
+});
 
 /** After sign-in: take the preferences stored with the profile. */
 export function loadPrefs(settings: unknown) {

@@ -1,6 +1,6 @@
 name: Daily health check
 
-# Site up + certificate, data present and not suddenly shrunk, backups recent, locked to signed-out visitors. A failure emails you.
+# Site up + certificate, data present and not suddenly shrunk, backups recent, locked to signed-out visitors, database and file storage under 80% full. A failure emails you.
 # Also writes a heartbeat row (a second daily write that keeps the free Supabase project awake).
 on:
   schedule:
@@ -26,6 +26,9 @@ jobs:
           SUPABASE_URL: ${{ vars.SUPABASE_URL || secrets.SUPABASE_URL }}
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
           SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
+          # the plan's limits (Free: 500 MB database, 1 GB files); set these variables after moving to a bigger plan
+          DB_QUOTA_MB: ${{ vars.DB_QUOTA_MB }}
+          STORAGE_QUOTA_MB: ${{ vars.STORAGE_QUOTA_MB }}
           DROPBOX_APP_KEY: ${{ secrets.DROPBOX_APP_KEY }}
           DROPBOX_APP_SECRET: ${{ secrets.DROPBOX_APP_SECRET }}
           DROPBOX_REFRESH_TOKEN: ${{ secrets.DROPBOX_REFRESH_TOKEN }}

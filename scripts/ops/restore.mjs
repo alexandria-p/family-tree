@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Put the app back to how it was in a backup: every tree in it, with its cards, lines, section templates, recycle
- * bin, members, files, chat and card comments (and who had read what), plus people's names, colours and
+ * bin, members, files, chat and card comments (and who had read what), change history, plus people's names, colours and
  * preferences. Run from GitHub: Actions → "Restore from backup" (it backs up the current state first).
  *
  *   RESTORE_FROM   "latest" (the newest nightly backup), a backup's file name (as the preview lists them), or a
@@ -138,6 +138,9 @@ for (const [i, t] of backup.trees.entries()) {
     chat_messages: (t.chat ?? [])
       .filter((m) => has(m.authorId))
       .map(({ id, authorId, createdAt, author: _a, ...data }) => ({ tree_id: t.id, id, author_id: user(authorId), created_at: createdAt, data })),
+    change_log: (t.changeLog ?? [])
+      .filter((r) => has(r.authorId))
+      .map(({ id, authorId, cardIds, createdAt, updatedAt, ...data }) => ({ tree_id: t.id, id, author_id: user(authorId), card_ids: cardIds ?? [], created_at: createdAt, updated_at: updatedAt, data })),
   };
   const skippedChat = (t.chat ?? []).length - want.chat_messages.length;
   const members = (t.members ?? []).filter((m) => has(m.userId)).map((m) => ({ tree_id: t.id, user_id: user(m.userId), role: m.role }));

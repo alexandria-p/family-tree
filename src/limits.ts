@@ -51,3 +51,9 @@ export const sizeLabel = (bytes: number) =>
 export const STORAGE_QUOTA_BYTES = (Number(import.meta.env.VITE_STORAGE_QUOTA_MB) || 1024) * 1024 * 1024;
 /** Show "storage nearly full" from this share of the quota. */
 export const STORAGE_WARN_AT = 0.8;
+
+/**
+ * Database size allowed by the Supabase plan (Free: 500 MB). Set VITE_DB_QUOTA_MB when building if the plan
+ * changes (e.g. Pro: 8192).
+ */
+export const DB_QUOTA_BYTES = (Number(import.meta.env.VITE_DB_QUOTA_MB) || 500) * 1024 * 1024;

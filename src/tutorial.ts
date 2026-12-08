@@ -121,7 +121,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     advanced: true,
     title: 'Recycle bin and history',
     image: 'bin.jpg',
-    body: ['Anything removed stays in "Advanced" → "Recycle bin" for 30 days: click "Put back".', '"Advanced" → "History" lists your recent changes to undo.'],
+    body: ['Anything removed stays in "Advanced" → "Recycle bin" for 30 days: click "Put back".', '"Advanced" → "History" shows everyone\'s changes, kept for good, and lets you undo yours. Each card has its own History at the bottom.'],
   },
   {
     id: 'saving',
@@ -135,7 +135,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     advanced: true,
     title: 'Your profile',
     image: 'preferences.jpg',
-    body: ['Click "You" at the top right to change your name, initials, colour and preferences.'],
+    body: ['Click "You" at the top right to change your name, initials and colour, and preferences such as light or dark colours.'],
   },
 ];
 

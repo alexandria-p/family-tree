@@ -115,6 +115,9 @@ jobs:
           VITE_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
           VITE_LOGIN_EMAIL_DOMAIN: ${{ vars.LOGIN_EMAIL_DOMAIN }}
+          # Plan sizes for the "nearly full" warnings (defaults: Free plan, 500 MB database / 1024 MB files).
+          VITE_DB_QUOTA_MB: ${{ vars.DB_QUOTA_MB }}
+          VITE_STORAGE_QUOTA_MB: ${{ vars.STORAGE_QUOTA_MB }}
       - uses: actions/upload-pages-artifact@v5
         with:
           path: dist

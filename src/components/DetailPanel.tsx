@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FocusEvent } from 'react';
+import { CardHistory } from './ChangeHistory';
 import { LimitedInput, LimitedTextarea } from './Limited';
 import { CARD_WARN_BYTES, LIMIT, MAX_FILE_MB, cardBytes, fileTooBig, sizeLabel } from '../limits';
 import { useBoard } from '../context';
@@ -223,6 +224,7 @@ export function DetailPanel({ personId, onClose }: { personId: string; onClose: 
             <>
               <CardReadView person={p} />
               <CardComments person={p} />
+              <CardHistory personId={p.id} />
             </>
           ) : (
           <>
@@ -276,6 +278,7 @@ export function DetailPanel({ personId, onClose }: { personId: string; onClose: 
           {/* always the last section: every file on this card, wherever it's used */}
           <AttachmentsSection person={p} up={up} />
           <CardComments person={p} />
+          <CardHistory personId={p.id} />
 
           <div className="panel-footer">
             <button
