@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ADVANCED_STEPS, BASIC_STEPS, TUTORIAL_STEPS, TUTORIAL_SEEN_KEY, type TutorialStep } from '../tutorial';
+import { ADVANCED_STEPS, BASIC_STEPS, TUTORIAL_STEPS, markTutorialSeen, type TutorialStep } from '../tutorial';
 import { useIsTouch } from '../useMedia';
 
 type Part = 'basic' | 'checkpoint' | 'advanced';
@@ -8,7 +8,7 @@ type Part = 'basic' | 'checkpoint' | 'advanced';
  * Multi-page tutorial shown on top of the app. The basics come first; after them a page asks whether
  * to carry on to the advanced tutorial or stop there. The tabs at the top jump between the two.
  */
-export function TutorialDialog({ onClose }: { onClose: () => void }) {
+export function TutorialDialog({ userId, onClose }: { userId?: string; onClose: () => void }) {
   const [part, setPart] = useState<Part>('basic');
   const [i, setI] = useState(0);
   const isTouch = useIsTouch();
@@ -17,7 +17,7 @@ export function TutorialDialog({ onClose }: { onClose: () => void }) {
   const step: TutorialStep | undefined = part === 'checkpoint' ? undefined : steps[i];
 
   const close = () => {
-    localStorage.setItem(TUTORIAL_SEEN_KEY, '1');
+    markTutorialSeen(userId);
     onClose();
   };
   const open = (p: Part, n = 0) => {
