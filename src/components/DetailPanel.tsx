@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FocusEvent } from 'react';
-import { CardHistory } from './ChangeHistory';
+import { CardHistoryPage } from './ChangeHistory';
 import { LimitedInput, LimitedTextarea } from './Limited';
 import { CARD_WARN_BYTES, LIMIT, MAX_FILE_MB, cardBytes, fileTooBig, sizeLabel } from '../limits';
 import { useBoard } from '../context';
@@ -149,17 +149,39 @@ const genderIcon = (p: Person) => ({ female: '♀', male: '♂', other: '⚥', u
 /** The view last chosen with the Edit / Read switch, kept while the page is open (cards opened next use it). */
 let chosenView: 'edit' | 'read' | null = null;
 
+/** The card's "History" section (collapsed at first): a button that slides the card's history in. */
+function CardHistorySection({ onOpen }: { onOpen: () => void }) {
+  return (
+    <details className="section card-history">
+      <summary>History</summary>
+      <p className="muted small">Every change to this card, by anyone: who made it, when, and what changed.</p>
+      <button className="view-history" onClick={onOpen}>
+        <span aria-hidden="true">🕘</span> View history <span className="view-history-arrow" aria-hidden="true">›</span>
+      </button>
+    </details>
+  );
+}
+
+const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+
 export function DetailPanel({ personId, onClose }: { personId: string; onClose: () => void }) {
   const { tree, peers, updatePerson, deletePerson, updatePresence, setLeaveGuard, readOnly } = useBoard();
   useEffect(() => {
     setLeaveGuard(stopIfUnfinished);
     return () => setLeaveGuard(null);
   }, [setLeaveGuard]);
-  const { cardView } = usePrefs();
+  const { cardView, cardHistory } = usePrefs();
   // Read or edit: starts as the person's preference, and stays as chosen while they move between cards
   const [chosen, setViewState] = useState<'edit' | 'read'>(chosenView ?? cardView);
   const view = readOnly ? 'read' : chosen; // viewers can't change anything, so they always see Read
   const setView = (v: 'edit' | 'read') => setViewState((chosenView = v));
+  // the card's history slides in over the panel; "closing" while it slides away again
+  const [history, setHistory] = useState<'closed' | 'open' | 'closing'>('closed');
+  useEffect(() => setHistory('closed'), [personId]);
+  const closeHistory = () => {
+    setHistory('closing');
+    setTimeout(() => setHistory((h) => (h === 'closing' ? 'closed' : h)), reducedMotion() ? 0 : 230);
+  };
   const p = tree.people[personId];
   if (!p) return null;
   const up = (fn: (p: Person) => void) => updatePerson(personId, fn);
@@ -180,7 +202,7 @@ export function DetailPanel({ personId, onClose }: { personId: string; onClose: 
 
   return (
     <PanelPersonContext.Provider value={personId}>
-      <aside className="panel" onFocus={onFocus} onBlur={onBlur}>
+      <aside className={'panel' + (history === 'open' ? ' history-on' : '')} onFocus={onFocus} onBlur={onBlur}>
         <header className="panel-head">
           <ProfilePicture person={p} readOnly={view === 'read'} />
           <div className="panel-title">
@@ -224,7 +246,7 @@ export function DetailPanel({ personId, onClose }: { personId: string; onClose: 
             <>
               <CardReadView person={p} />
               <CardComments person={p} />
-              <CardHistory personId={p.id} />
+              {cardHistory && <CardHistorySection onOpen={() => setHistory('open')} />}
             </>
           ) : (
           <>
@@ -278,11 +300,13 @@ export function DetailPanel({ personId, onClose }: { personId: string; onClose: 
           {/* always the last section: every file on this card, wherever it's used */}
           <AttachmentsSection person={p} up={up} />
           <CardComments person={p} />
-          <CardHistory personId={p.id} />
+          {cardHistory && <CardHistorySection onOpen={() => setHistory('open')} />}
 
-          <div className="panel-footer">
+          <div className="panel-footer danger-zone">
+            <h4>Danger zone</h4>
+            <p className="small">Deleting removes this card, its documents and its relationship lines. You can put it back from the Recycle bin for 30 days.</p>
             <button
-              className="danger"
+              className="danger-solid"
               onClick={async () =>
                 (await confirmAction({
                   title: `Are you sure you want to delete ${displayName(p)}?`,
@@ -297,6 +321,7 @@ export function DetailPanel({ personId, onClose }: { personId: string; onClose: 
           </>
           )}
         </div>
+        {history !== 'closed' && <CardHistoryPage personId={p.id} name={displayName(p)} closing={history === 'closing'} onBack={closeHistory} />}
       </aside>
     </PanelPersonContext.Provider>
   );

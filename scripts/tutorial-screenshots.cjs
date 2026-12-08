@@ -119,7 +119,7 @@ async function capture(mode) {
   await page.fill('[data-field="firstName"] input', 'Eleanor');
   await page.fill('[data-field="surname"] input', 'Whitmore');
   await shot('new-card.jpg');
-  await page.click('.panel-footer button.danger');
+  await page.click('.danger-zone button.danger-solid');
   await page.click('.confirm-dialog button.danger-solid');
   await page.waitForTimeout(200);
 
