@@ -138,6 +138,32 @@ delete from public.chat_messages where id = 'k1';
 delete from public.chat_messages where id = 'c1';
 select pg_temp.expect((select count(*) from public.chat_messages) = 0, 'author deletes their own message');
 
+-- Change history (0009): members read; editors write their own rows; only the author updates or deletes (undo)
+select pg_temp.act_as('00000000-0000-0000-0000-00000000000b');
+insert into public.change_log (tree_id, id, card_ids, data) values ('11111111-1111-1111-1111-111111111111', 'h1', '{p1}', '{"label":"Edited"}');
+select pg_temp.expect((select author_id from public.change_log where id = 'h1') = auth.uid(), 'editor logs a change, as themselves');
+insert into public.change_log (tree_id, id, card_ids, data) values ('11111111-1111-1111-1111-111111111111', 'h1', '{p1}', '{"label":"Edited more"}')
+  on conflict (tree_id, id) do update set data = excluded.data, card_ids = excluded.card_ids;
+select pg_temp.expect((select data->>'label' from public.change_log where id = 'h1') = 'Edited more', 'a growing step updates its row');
+select pg_temp.expect((select count(*) from public.change_log where card_ids @> '{p1}') = 1, 'a card''s history is found by card id');
+select pg_temp.expect(pg_temp.fails($$insert into public.change_log (tree_id, id, author_id, data) values ('11111111-1111-1111-1111-111111111111', 'h2', '00000000-0000-0000-0000-00000000000a', '{}')$$)
+  or (select author_id from public.change_log where id = 'h2') = auth.uid(), 'cannot log a change as someone else');
+delete from public.change_log where id = 'h2';
+select pg_temp.act_as('00000000-0000-0000-0000-00000000000c');
+select pg_temp.expect((select count(*) from public.change_log) = 1, 'viewer reads the history');
+select pg_temp.expect(pg_temp.fails($$insert into public.change_log (tree_id, id, data) values ('11111111-1111-1111-1111-111111111111', 'v1', '{}')$$), 'viewer cannot write to the history');
+select pg_temp.act_as('00000000-0000-0000-0000-00000000000a');
+delete from public.change_log where id = 'h1';
+update public.change_log set data = '{"label":"Faked"}' where id = 'h1';
+select pg_temp.expect((select data->>'label' from public.change_log where id = 'h1') = 'Edited more', 'nobody else edits or deletes someone''s history');
+select pg_temp.act_as('00000000-0000-0000-0000-00000000000d');
+select pg_temp.expect((select count(*) from public.change_log) = 0, 'outsider sees no history');
+select pg_temp.act_as('00000000-0000-0000-0000-00000000000b');
+update public.change_log set created_at = '2000-01-01' where id = 'h1';
+select pg_temp.expect((select created_at from public.change_log where id = 'h1') > '2020-01-01', 'cannot backdate history');
+delete from public.change_log where id = 'h1';
+select pg_temp.expect((select count(*) from public.change_log) = 0, 'author takes back an undone step');
+
 -- Nobody signed in can change the database's structure, not even an owner or editor
 select pg_temp.act_as('00000000-0000-0000-0000-00000000000a');
 select pg_temp.expect(pg_temp.fails($$create table public.mine (id int)$$), 'signed-in users cannot add tables');
@@ -156,6 +182,7 @@ select pg_temp.expect(pg_temp.fails($$select * from public.people$$), 'signed-ou
 select pg_temp.expect(pg_temp.fails($$select * from public.trees$$), 'signed-out users cannot read trees');
 select pg_temp.expect(pg_temp.fails($$select * from public.bin_items$$), 'signed-out users cannot read the recycle bin');
 select pg_temp.expect(pg_temp.fails($$select * from public.chat_messages$$), 'signed-out users cannot read the chat');
+select pg_temp.expect(pg_temp.fails($$select * from public.change_log$$), 'signed-out users cannot read the history');
 
 -- Live updates: only members can use the tree's private channel "tree:<id>" (0002_realtime.sql).
 -- Realtime authorises a join by running a select / insert with realtime.topic() set to the channel name.
@@ -225,5 +252,11 @@ insert into public.chat_messages (tree_id, id, author_id, created_at, data)
   on conflict (tree_id, id) do update set data = excluded.data;
 select pg_temp.expect((select data->>'text' from public.chat_messages where id = 'r1') = 'Restored again', 'restoring over an existing message works');
 delete from public.chat_messages where id = 'r1';
+-- …and history keeps its author and both times
+insert into public.change_log (tree_id, id, author_id, created_at, updated_at, data)
+  values ('11111111-1111-1111-1111-111111111111', 'rh', '00000000-0000-0000-0000-00000000000b', '2025-05-05T10:00:00Z', '2025-05-05T10:05:00Z', '{"label":"Restored"}');
+select pg_temp.expect((select author_id from public.change_log where id = 'rh') = '00000000-0000-0000-0000-00000000000b'
+  and (select updated_at from public.change_log where id = 'rh') = '2025-05-05T10:05:00Z', 'a restore keeps a change''s author and time');
+delete from public.change_log where id = 'rh';
 reset role;
 select 'ALL RLS CHECKS PASSED' as result;
