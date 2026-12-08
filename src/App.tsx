@@ -682,7 +682,7 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
 
   // ---------- recycle bin ----------
   const [binOpen, setBinOpen] = useState(false);
-  const [historyOpen, setHistoryOpen] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState<false | 'board' | 'mine'>(false);
   /** Put something back where it was (an ordinary change: shared, saved, and can be undone). */
   const restoreBinItem = useCallback(
     (id: string) => {
@@ -1215,10 +1215,11 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
                 { icon: '📋', label: 'Templates & backups', hint: 'Section templates; restore a backup', onClick: () => setTemplatesOpen(true) },
                 { icon: '⬇', label: 'Export', hint: 'Download everything as one JSON file', onClick: doExport },
                 { icon: '⬆', label: 'Import', hint: 'Replace the tree with an export / backup file', onClick: () => importInput.current?.click() },
+                { icon: '📜', label: 'Board history', hint: "Everyone's changes to the tree, kept for good", onClick: () => setHistoryOpen('board') },
                 ...(readOnly
                   ? []
                   : [
-                      { icon: '🕘', label: 'History', hint: 'Your recent changes: undo or redo back to any of them', onClick: () => setHistoryOpen(true) },
+                      { icon: '🕘', label: 'My recent changes', hint: 'Undo or redo back to any of your changes from the last hour', onClick: () => setHistoryOpen('mine') },
                       {
                         icon: '♻️',
                         label: 'Recycle bin',
@@ -1329,6 +1330,7 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
       )}
       {historyOpen && (
         <HistoryDialog
+          view={historyOpen}
           past={undoable.past.filter((e) => Date.now() - e.at < UNDO_MAX_AGE_MS)}
           future={undoable.future.filter((e) => Date.now() - e.at < UNDO_MAX_AGE_MS)}
           onUndo={(n) => undoRedoMany('undo', n)}

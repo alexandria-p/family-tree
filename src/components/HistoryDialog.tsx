@@ -2,7 +2,6 @@ import { RedoIcon, UndoIcon } from './Icons';
 import type { ChangeLine, UndoEntry } from '../undo';
 import { ago, clock } from './RecycleBinDialog';
 import { Portal } from './TemplatesDialog';
-import { useState } from 'react';
 import { ChangeLogList } from './ChangeHistory';
 
 /**
@@ -11,6 +10,7 @@ import { ChangeLogList } from './ChangeHistory';
  * redoes everything up to it.
  */
 export function HistoryDialog({
+  view,
   past,
   future,
   onUndo,
@@ -19,6 +19,8 @@ export function HistoryDialog({
   details,
   onClose,
 }: {
+  /** "board": everyone's changes, kept for good. "mine": my recent changes, to undo or redo. */
+  view: 'board' | 'mine';
   past: UndoEntry[];
   future: UndoEntry[];
   onUndo: (steps: number) => void;
@@ -29,7 +31,6 @@ export function HistoryDialog({
   onClose: () => void;
 }) {
   const now = Date.now();
-  const [tab, setTab] = useState<'everyone' | 'mine'>('everyone');
   // future: the last one is the next to redo; shown furthest first so the list reads newest → oldest
   const redoable = future.map((e, i) => ({ e, steps: future.length - i }));
   const done = [...past].reverse().map((e, i) => ({ e, steps: i + 1 }));
@@ -37,20 +38,12 @@ export function HistoryDialog({
     <Portal>
       <div className="modal-backdrop" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
         <div className="modal history-dialog" role="dialog" aria-labelledby="history-title" onKeyDown={(e) => e.key === 'Escape' && onClose()}>
-          <h2 id="history-title">🕘 History</h2>
-          <div className="view-tabs history-tabs" role="tablist">
-            <button role="tab" aria-selected={tab === 'everyone'} className={tab === 'everyone' ? 'on' : ''} onClick={() => setTab('everyone')}>
-              Everyone's changes
-            </button>
-            <button role="tab" aria-selected={tab === 'mine'} className={tab === 'mine' ? 'on' : ''} onClick={() => setTab('mine')}>
-              Undo my changes
-            </button>
-          </div>
-          {tab === 'everyone' ? (
+          <h2 id="history-title">{view === 'board' ? '📜 Board history' : '🕘 My recent changes'}</h2>
+          {view === 'board' ? (
             <>
               <p className="muted small">
                 Every change to the tree by anyone, kept for good, most recent at the top: cards added, moved, filled in or removed, connections and lines. Undone changes leave
-                the list. A card's own history is at the bottom of the card.
+                the list. A card's own history is at the bottom of the card. To undo your own recent changes, use "Advanced" → "My recent changes".
               </p>
               <ChangeLogList />
             </>
