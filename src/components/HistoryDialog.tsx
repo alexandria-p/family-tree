@@ -45,7 +45,7 @@ export function HistoryDialog({
             <>
               <p className="muted small">
                 Every change to the tree by anyone, kept for good, most recent at the top: cards added, moved, filled in or removed, connections and lines. Undone changes leave
-                the list. A card's own history is under "View history" at the bottom of the card. To undo your own recent changes, use "Advanced" → "My recent changes".
+                the list. To see a card's own history on the card, turn on "Index card history" in your profile's Preferences. To undo your own recent changes, use "Advanced" → "My recent changes".
               </p>
               <ChangeLogList />
             </>

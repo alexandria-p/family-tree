@@ -12,10 +12,12 @@ export interface Prefs {
   cardView: 'edit' | 'read';
   /** Light or dark colours, or whatever the device is set to (default: light). */
   theme: Theme;
+  /** Show the History section on index cards (default: no). Board history is always in the Advanced menu. */
+  cardHistory: boolean;
 }
 export type Theme = 'light' | 'dark' | 'system';
 
-const DEFAULTS: Prefs = { documentsOpen: true, cardView: 'edit', theme: 'light' };
+const DEFAULTS: Prefs = { documentsOpen: true, cardView: 'edit', theme: 'light', cardHistory: false };
 const KEY = 'ft-prefs';
 
 let current: Prefs = read();

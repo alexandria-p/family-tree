@@ -17,6 +17,7 @@ export function ProfileDialog({ me, onSave, onClose }: { me: Me | null; onSave: 
   const [docsOpen, setDocsOpen] = useState(prefs.documentsOpen);
   const [cardView, setCardView] = useState(prefs.cardView);
   const [theme, setTheme] = useState(prefs.theme);
+  const [cardHistory, setCardHistory] = useState(prefs.cardHistory);
   /** Try a theme while choosing (put back on Cancel). */
   const pickTheme = (t: Theme) => {
     setTheme(t);
@@ -41,8 +42,8 @@ export function ProfileDialog({ me, onSave, onClose }: { me: Me | null; onSave: 
         if (error) return setError(`Couldn't save your profile: ${error.message}`);
       }
     }
-    if (docsOpen !== prefs.documentsOpen || cardView !== prefs.cardView || theme !== prefs.theme) {
-      const err = await savePrefs({ documentsOpen: docsOpen, cardView, theme });
+    if (docsOpen !== prefs.documentsOpen || cardView !== prefs.cardView || theme !== prefs.theme || cardHistory !== prefs.cardHistory) {
+      const err = await savePrefs({ documentsOpen: docsOpen, cardView, theme, cardHistory });
       if (err) return setError(err);
     }
     onSave(next);
@@ -125,6 +126,13 @@ export function ProfileDialog({ me, onSave, onClose }: { me: Me | null; onSave: 
               <select value={docsOpen ? 'open' : 'closed'} onChange={(e) => setDocsOpen(e.target.value === 'open')}>
                 <option value="open">Open</option>
                 <option value="closed">Closed</option>
+              </select>
+            </label>
+            <label className="pref-row">
+              <span>Index card history</span>
+              <select value={cardHistory ? 'show' : 'hide'} onChange={(e) => setCardHistory(e.target.value === 'show')}>
+                <option value="hide">Hidden</option>
+                <option value="show">Shown</option>
               </select>
             </label>
           </fieldset>

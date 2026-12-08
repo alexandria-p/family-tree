@@ -170,7 +170,7 @@ export function DetailPanel({ personId, onClose }: { personId: string; onClose: 
     setLeaveGuard(stopIfUnfinished);
     return () => setLeaveGuard(null);
   }, [setLeaveGuard]);
-  const { cardView } = usePrefs();
+  const { cardView, cardHistory } = usePrefs();
   // Read or edit: starts as the person's preference, and stays as chosen while they move between cards
   const [chosen, setViewState] = useState<'edit' | 'read'>(chosenView ?? cardView);
   const view = readOnly ? 'read' : chosen; // viewers can't change anything, so they always see Read
@@ -246,7 +246,7 @@ export function DetailPanel({ personId, onClose }: { personId: string; onClose: 
             <>
               <CardReadView person={p} />
               <CardComments person={p} />
-              <CardHistorySection onOpen={() => setHistory('open')} />
+              {cardHistory && <CardHistorySection onOpen={() => setHistory('open')} />}
             </>
           ) : (
           <>
@@ -300,7 +300,7 @@ export function DetailPanel({ personId, onClose }: { personId: string; onClose: 
           {/* always the last section: every file on this card, wherever it's used */}
           <AttachmentsSection person={p} up={up} />
           <CardComments person={p} />
-          <CardHistorySection onOpen={() => setHistory('open')} />
+          {cardHistory && <CardHistorySection onOpen={() => setHistory('open')} />}
 
           <div className="panel-footer danger-zone">
             <h4>Danger zone</h4>

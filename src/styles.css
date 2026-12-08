@@ -909,9 +909,9 @@ html[data-theme='dark'] .react-flow { --xy-background-color: var(--bg); --xy-min
 .change-top { display: flex; align-items: baseline; gap: 10px; }
 .change-label { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.35; }
 .change-time { flex: none; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.change-foot { display: flex; align-items: baseline; gap: 4px 14px; flex-wrap: wrap; margin-top: 3px; }
+.change-foot { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin-top: 4px; }
 .change-foot .history-details { flex: none; margin-top: 0; font-size: 13.5px; }
-.change-foot .history-details[open] { flex-basis: 100%; }
+.change-foot .history-details[open] { align-self: stretch; }
 .change-actions { display: flex; gap: 2px 14px; flex-wrap: wrap; align-items: baseline; }
 .change-actions button { border: none; background: none; padding: 0; min-height: 0; font-size: 13.5px; color: var(--accent); display: inline-flex; align-items: center; gap: 4px; }
 .change-actions button:hover { text-decoration: underline; }
