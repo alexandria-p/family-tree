@@ -894,8 +894,17 @@ html[data-theme='dark'] .react-flow__minimap { background: var(--surface); }
 html[data-theme='dark'] input::placeholder, html[data-theme='dark'] textarea::placeholder, html[data-theme='dark'] .fdate select.empty { color: #7d7368; }
 html[data-theme='dark'] .react-flow { --xy-background-color: var(--bg); --xy-minimap-background-color: var(--surface); --xy-controls-button-background-color: var(--surface); --xy-controls-button-color: var(--ink); }
 /* ---------- change history (History → Everyone's changes; a card's History section) ---------- */
-.change-log > li { align-items: flex-start; }
+.change-log { overflow-y: auto; min-height: 0; flex: 1; border-top: 1px solid var(--line); padding-top: 2px; }
+.change-day-head { position: sticky; top: 0; z-index: 1; margin: 0; padding: 8px 2px 4px; background: var(--surface); font-size: 12px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.change-list { list-style: none; margin: 0 0 4px; padding: 0; }
+.change-row { display: flex; align-items: flex-start; gap: 10px; padding: 8px 6px; border-radius: 10px; }
+.change-row:hover { background: var(--tint); }
+.change-row .avatar { margin-top: 1px; cursor: default; }
+.change-body { flex: 1; min-width: 0; }
+.change-top { display: flex; align-items: baseline; gap: 10px; }
+.change-label { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.35; }
+.change-time { flex: none; font-size: 12.5px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.change-body .history-details { margin-top: 2px; font-size: 13.5px; }
 .change-log-more { margin-top: 8px; width: 100%; }
-.card-history .change-log { border-top: none; max-height: 360px; }
-.card-history .history-time { width: 74px; }
+.card-history .change-log { border-top: none; max-height: 380px; flex: none; }
 .change-log-empty { margin: 6px 0; }
