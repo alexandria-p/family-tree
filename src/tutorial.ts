@@ -128,20 +128,26 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
 export const BASIC_STEPS = TUTORIAL_STEPS.filter((s) => !s.advanced);
 export const ADVANCED_STEPS = TUTORIAL_STEPS.filter((s) => s.advanced);
 
-/** Browser note "seen the tutorial". One per person signed in on this browser: `ft-tutorial-seen:<account id>`. */
-export const TUTORIAL_SEEN_KEY = 'ft-tutorial-seen';
-const seenKey = (userId?: string) => (userId ? `${TUTORIAL_SEEN_KEY}:${userId}` : TUTORIAL_SEEN_KEY);
+/**
+ * Browser note "seen the tutorial", one per person signed in on this browser: `ft-tutorial-seen:v<N>:<account id>`.
+ * To show everyone the tutorial again, bump TUTORIAL_VERSION: older notes are ignored and removed on the next load.
+ */
+export const TUTORIAL_VERSION = 1;
+const PREFIX = 'ft-tutorial-seen';
+const CURRENT = `${PREFIX}:v${TUTORIAL_VERSION}`;
+const seenKey = (userId?: string) => (userId ? `${CURRENT}:${userId}` : CURRENT);
 
-/** Has this person seen the tutorial in this browser? */
-export function tutorialSeen(userId?: string): boolean {
-  if (localStorage.getItem(seenKey(userId))) return true;
-  // Before notes were per person there was one for the whole browser: it belongs to the first person to sign in here.
-  if (userId && localStorage.getItem(TUTORIAL_SEEN_KEY)) {
-    localStorage.setItem(seenKey(userId), '1');
-    localStorage.removeItem(TUTORIAL_SEEN_KEY);
-    return true;
+/** Remove notes from older tutorial versions (incl. the old browser-wide `ft-tutorial-seen`). */
+function dropOldNotes() {
+  for (const k of Object.keys(localStorage)) {
+    if ((k === PREFIX || k.startsWith(PREFIX + ':')) && k !== CURRENT && !k.startsWith(CURRENT + ':')) localStorage.removeItem(k);
   }
-  return false;
+}
+
+/** Has this person seen this version of the tutorial in this browser? */
+export function tutorialSeen(userId?: string): boolean {
+  dropOldNotes();
+  return !!localStorage.getItem(seenKey(userId));
 }
 
 export function markTutorialSeen(userId?: string) {

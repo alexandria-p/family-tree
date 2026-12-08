@@ -54,7 +54,7 @@ async function newUser(ctx, name, color, initials) {
   const page = await ctx.newPage();
   await page.addInitScript(
     ([name, color, initials]) => {
-      localStorage.setItem('ft-tutorial-seen', '1');
+      localStorage.setItem('ft-tutorial-seen:v1', '1');
       if (!sessionStorage.getItem('ft-me'))
         sessionStorage.setItem('ft-me', JSON.stringify({ id: name + Math.random(), name, color, initials }));
     },
