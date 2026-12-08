@@ -1,8 +1,8 @@
 import { RedoIcon, UndoIcon } from './Icons';
 import type { ChangeLine, UndoEntry } from '../undo';
-import { ago, clock } from './RecycleBinDialog';
 import { Portal } from './TemplatesDialog';
-import { ChangeLogList } from './ChangeHistory';
+import { ChangeLogList, ChangeRow, byDay } from './ChangeHistory';
+import { useChat } from '../chat';
 
 /**
  * Advanced → History: this person's own recent changes (the undo list), newest at the top. Undone steps are
@@ -31,6 +31,8 @@ export function HistoryDialog({
   onClose: () => void;
 }) {
   const now = Date.now();
+  const { users, myId } = useChat();
+  const who = users[myId] ?? { name: 'You', color: '#868e96' };
   // future: the last one is the next to redo; shown furthest first so the list reads newest → oldest
   const redoable = future.map((e, i) => ({ e, steps: future.length - i }));
   const done = [...past].reverse().map((e, i) => ({ e, steps: i + 1 }));
@@ -43,7 +45,7 @@ export function HistoryDialog({
             <>
               <p className="muted small">
                 Every change to the tree by anyone, kept for good, most recent at the top: cards added, moved, filled in or removed, connections and lines. Undone changes leave
-                the list. A card's own history is at the bottom of the card. To undo your own recent changes, use "Advanced" → "My recent changes".
+                the list. A card's own history is under "View history" at the bottom of the card. To undo your own recent changes, use "Advanced" → "My recent changes".
               </p>
               <ChangeLogList />
             </>
@@ -55,50 +57,60 @@ export function HistoryDialog({
           {!past.length && !future.length ? (
             <p className="muted bin-empty">Nothing yet — your changes will be listed here.</p>
           ) : (
-            <>
-            <div className="history-order muted small">
-              <span>Time</span>
-              <span>Most recent at the top ↓ oldest at the bottom</span>
+            <div className="change-log">
+              {redoable.length > 0 && (
+                <section className="change-day">
+                  <h4 className="change-day-head">Undone · redo to bring back</h4>
+                  <ol className="change-list">
+                    {redoable.map(({ e, steps }) => (
+                      <ChangeRow
+                        key={`f${e.at}${steps}`}
+                        who={who}
+                        label={e.label ?? 'Change'}
+                        at={e.at}
+                        now={now}
+                        details={details(e)}
+                        undone
+                        actions={
+                          <button onClick={() => onRedo(steps)} title={steps === 1 ? 'Redo this' : `Redo this and the ${steps - 1} before it`}>
+                            <RedoIcon /> Redo{steps > 1 ? ` (${steps})` : ''}
+                          </button>
+                        }
+                      />
+                    ))}
+                  </ol>
+                </section>
+              )}
+              {byDay(done.map((d) => ({ ...d, at: d.e.at })), now).map((d) => (
+                <section key={d.day} className="change-day">
+                  <h4 className="change-day-head">{d.day}</h4>
+                  <ol className="change-list">
+                    {d.rows.map(({ e, steps }) => (
+                      <ChangeRow
+                        key={`p${e.at}${steps}`}
+                        who={who}
+                        label={e.label ?? 'Change'}
+                        at={e.at}
+                        now={now}
+                        details={details(e)}
+                        actions={
+                          <>
+                            {steps > 1 && (
+                              <button onClick={() => onUndoOnly(e)} title="Undo just this change, and keep everything you did after it">
+                                <UndoIcon /> Undo only this
+                              </button>
+                            )}
+                            <button onClick={() => onUndo(steps)} title={steps === 1 ? 'Undo this' : `Undo this and the ${steps - 1} after it`}>
+                              <UndoIcon /> {steps > 1 ? `Undo back to here (${steps})` : 'Undo'}
+                            </button>
+                          </>
+                        }
+                      />
+                    ))}
+                  </ol>
+                </section>
+              ))}
             </div>
-            <ol className="history-list">
-              {redoable.map(({ e, steps }) => (
-                <li key={`f${e.at}${steps}`} className="undone">
-                  <time className="history-time" dateTime={new Date(e.at).toISOString()} title={ago(now - e.at)}>
-                    {clock(e.at)}
-                  </time>
-                  <span className="history-what">
-                    <s>{e.label ?? 'Change'}</s>
-                    <span className="muted small"> · undone</span>
-                    <Details lines={details(e)} />
-                  </span>
-                  <button onClick={() => onRedo(steps)} title={steps === 1 ? 'Redo this' : `Redo this and the ${steps - 1} before it`}>
-                    <RedoIcon /> Redo{steps > 1 ? ` (${steps})` : ''}
-                  </button>
-                </li>
-              ))}
-              {done.map(({ e, steps }) => (
-                <li key={`p${e.at}${steps}`}>
-                  <time className="history-time" dateTime={new Date(e.at).toISOString()} title={ago(now - e.at)}>
-                    {clock(e.at)}
-                  </time>
-                  <span className="history-what">
-                    {e.label ?? 'Change'}
-                    <Details lines={details(e)} />
-                  </span>
-                  <span className="history-btns">
-                    {steps > 1 && (
-                      <button onClick={() => onUndoOnly(e)} title="Undo just this change, and keep everything you did after it">
-                        <UndoIcon /> Undo only this
-                      </button>
-                    )}
-                    <button onClick={() => onUndo(steps)} title={steps === 1 ? 'Undo this' : `Undo this and the ${steps - 1} after it`}>
-                      <UndoIcon /> Undo{steps > 1 ? ` back to here (${steps})` : ''}
-                    </button>
-                  </span>
-                </li>
-              ))}
-            </ol>
-            </>
           )}
           </>
           )}

@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
+import type { ChangeLine } from '../undo';
 import { useChangeLog } from '../changeLog';
 import { useChat } from '../chat';
 import { Avatar } from './Presence';
@@ -16,37 +17,22 @@ export function ChangeLogList({ cardId }: { cardId?: string }) {
   if (error) return <p className="auth-error">{error}</p>;
   if (loading && !rows.length) return <p className="muted small">Loading…</p>;
   if (!rows.length) return <p className="muted small change-log-empty">No changes yet{cardId ? ' to this card' : ''}.</p>;
-  // one heading per day: Today, Yesterday, then the date
-  const days: { day: string; rows: typeof rows }[] = [];
-  for (const r of rows) {
-    const day = dayLabel(r.at, now);
-    if (days[days.length - 1]?.day !== day) days.push({ day, rows: [] });
-    days[days.length - 1].rows.push(r);
-  }
   return (
     <div className="change-log">
-      {days.map((d) => (
+      {byDay(rows, now).map((d) => (
         <section key={d.day} className="change-day">
           <h4 className="change-day-head">{d.day}</h4>
           <ol className="change-list">
-            {d.rows.map((r) => {
-              const u = (r.authorId && users[r.authorId]) || { name: r.authorName || 'Someone', color: '#868e96' };
-              const recent = now - r.at < 6 * 3600 * 1000;
-              return (
-                <li key={r.id} className="change-row">
-                  <Avatar name={u.name} color={u.color} initials={u.initials} small title={u.name} />
-                  <div className="change-body">
-                    <div className="change-top">
-                      <span className="change-label">{r.label}</span>
-                      <time className="change-time" dateTime={new Date(r.at).toISOString()} title={`${u.name} · ${when(r.at)}`}>
-                        {recent ? ago(now - r.at) : clock(r.at)}
-                      </time>
-                    </div>
-                    <Details lines={r.details} />
-                  </div>
-                </li>
-              );
-            })}
+            {d.rows.map((r) => (
+              <ChangeRow
+                key={r.id}
+                who={(r.authorId && users[r.authorId]) || { name: r.authorName || 'Someone', color: '#868e96' }}
+                label={r.label}
+                at={r.at}
+                now={now}
+                details={r.details}
+              />
+            ))}
           </ol>
         </section>
       ))}
@@ -56,6 +42,62 @@ export function ChangeLogList({ cardId }: { cardId?: string }) {
         </button>
       )}
     </div>
+  );
+}
+
+/** Rows grouped under Today, Yesterday, then the date (rows already newest first). */
+export function byDay<T extends { at: number }>(rows: T[], now: number): { day: string; rows: T[] }[] {
+  const days: { day: string; rows: T[] }[] = [];
+  for (const r of rows) {
+    const day = dayLabel(r.at, now);
+    if (days[days.length - 1]?.day !== day) days.push({ day, rows: [] });
+    days[days.length - 1].rows.push(r);
+  }
+  return days;
+}
+
+/**
+ * One change: the colour circle and initials of who made it (hover for their name), what happened, when, and
+ * "Details". `actions` (undo / redo buttons) sit on the Details line, on the right.
+ */
+export function ChangeRow({
+  who,
+  label,
+  at,
+  now,
+  details,
+  undone,
+  actions,
+}: {
+  who: { name: string; color: string; initials?: string };
+  label: string;
+  at: number;
+  now: number;
+  details: ChangeLine[];
+  undone?: boolean;
+  actions?: ReactNode;
+}) {
+  const recent = now - at < 6 * 3600 * 1000;
+  return (
+    <li className={'change-row' + (undone ? ' undone' : '')}>
+      <Avatar name={who.name} color={who.color} initials={who.initials} small title={who.name} />
+      <div className="change-body">
+        <div className="change-top">
+          <span className="change-label">
+            {undone ? <s>{label}</s> : label}
+          </span>
+          <time className="change-time" dateTime={new Date(at).toISOString()} title={`${who.name} · ${when(at)}`}>
+            {recent ? ago(now - at) : clock(at)}
+          </time>
+        </div>
+        {(details.length > 0 || actions) && (
+          <div className="change-foot">
+            <Details lines={details} />
+            {actions && <span className="change-actions">{actions}</span>}
+          </div>
+        )}
+      </div>
+    </li>
   );
 }
 
@@ -71,13 +113,35 @@ function dayLabel(ms: number, now: number): string {
   return d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long', ...(sameYear ? {} : { year: 'numeric' }) });
 }
 
-/** A card's "History" section: loaded only once it's opened. */
-export function CardHistory({ personId }: { personId: string }) {
-  const [open, setOpen] = useState(false);
+/**
+ * A card's history: slides in over the card panel from the right (the card slides a little left behind it).
+ * "← Back" slides it away again; closing the card (or clicking the map) closes both.
+ */
+export function CardHistoryPage({ personId, name, closing, onBack }: { personId: string; name: string; closing: boolean; onBack: () => void }) {
+  const back = useRef<HTMLButtonElement>(null);
+  useEffect(() => back.current?.focus({ preventScroll: true }), []);
   return (
-    <details className="section card-history" onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}>
-      <summary>History</summary>
-      {open && <ChangeLogList cardId={personId} />}
-    </details>
+    <section
+      className={'panel-history' + (closing ? ' closing' : '')}
+      aria-label={`History of ${name}`}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') {
+          e.stopPropagation();
+          onBack();
+        }
+      }}
+    >
+      <header className="panel-history-head">
+        <button ref={back} className="panel-history-back" onClick={onBack}>
+          ← Back to card
+        </button>
+        <h2>
+          <span className="muted">History of</span> {name}
+        </h2>
+      </header>
+      <div className="panel-history-scroll">
+        <ChangeLogList cardId={personId} />
+      </div>
+    </section>
   );
 }

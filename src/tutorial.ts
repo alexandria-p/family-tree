@@ -121,7 +121,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     advanced: true,
     title: 'Recycle bin and history',
     image: 'bin.jpg',
-    body: ['Anything removed stays in "Advanced" → "Recycle bin" for 30 days: click "Put back".', '"Advanced" → "Board history" shows everyone\'s changes, kept for good; "My recent changes" lets you undo yours. Each card has its own History at the bottom.'],
+    body: ['Anything removed stays in "Advanced" → "Recycle bin" for 30 days: click "Put back".', '"Advanced" → "Board history" shows everyone\'s changes, kept for good; "My recent changes" lets you undo yours. Each card has a "View history" button at the bottom.'],
   },
   {
     id: 'saving',
