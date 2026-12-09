@@ -149,6 +149,10 @@ textarea { resize: vertical; }
 .panel-footer > button { width: 100%; }
 .deceased-check { display: flex; align-items: center; gap: 8px; margin: -2px 0 8px; font-size: 14px; color: var(--muted); cursor: pointer; width: fit-content; }
 .deceased-check input { width: auto; margin: 0; }
+.living-no-files.warn { background: #fff4e5; color: #8a4b08; }
+html[data-theme='dark'] .living-no-files.warn { background: #3a2c17; color: #f2c68a; }
+.confirm-ack { display: flex; gap: 10px; align-items: flex-start; margin: 4px 0 14px; padding: 10px 12px; border-radius: 8px; background: var(--tint); cursor: pointer; line-height: 1.4; }
+.confirm-ack input { width: auto; margin: 3px 0 0; flex: none; }
 .living-no-files { margin: 8px 0 4px; padding: 8px 10px; border-radius: 8px; background: var(--tint); color: var(--muted); line-height: 1.4; }
 .danger-zone { border: 1.5px dashed #e0807a; background: #fdf0ee; border-radius: 12px; padding: 12px 14px 14px; }
 .danger-zone h4 { margin: 0 0 4px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.05em; color: #b3261e; }

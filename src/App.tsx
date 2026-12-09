@@ -40,7 +40,7 @@ import {
 import { backupNow, exportTree, flushRetiredFiles, importTree, retireFileIds, storage } from './storage';
 import { applyDiff, applyList, diffList, diffTrees, isEmptyDiff, loadTree, saveDiff, type CloudTree } from './cloud';
 import { confirmAction, tellUser } from './components/ConfirmDialog';
-import { isLiving } from './living';
+import { mayAddFiles } from './living';
 import { LocalCardsOffer } from './components/LocalCardsOffer';
 import type { EdgeRoute, ParentLink, Person, Relationship, SectionTemplate, Tree, Union } from './types';
 import { mergeCardIn } from './merge';
@@ -947,14 +947,10 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
   const createFromPhoto = async (r: ParsedRecord, photo: File | null) => {
     // the photo the card was read from goes on the card too (uploaded first, so card and photo are one undo step;
     // if it can't be uploaded, the person is told and the card is made without it)
-    // not for someone still alive (no death date read from the card): no files are kept for living people
-    const keepPhoto = !!photo && !isLiving(r);
+    // not for someone still alive (no death date read from the card), unless they allow it and accept the warning
+    const name = [r.firstName, r.surname].filter(Boolean).join(' ');
+    const keepPhoto = !!photo && (await mayAddFiles(r, name));
     const [scan] = keepPhoto ? await uploadFiles([photo]) : [];
-    if (photo && !keepPhoto)
-      void tellUser(
-        "The photo wasn't kept",
-        "No death date was read from this card, so the person counts as still alive, and files aren't kept for living people. The card was made without the photo. If they have died, add the death date (or tick \"Has died (date unknown)\") and then add the photo in Documents.",
-      );
     if (scan) scan.name = 'Original index card (photo)';
     const { jobs, sections, relatives, ...fields } = r;
     const notes = relatives.filter((x) => x.action === 'note');

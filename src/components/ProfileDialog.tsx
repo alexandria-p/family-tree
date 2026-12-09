@@ -18,6 +18,7 @@ export function ProfileDialog({ me, onSave, onClose }: { me: Me | null; onSave: 
   const [cardView, setCardView] = useState(prefs.cardView);
   const [theme, setTheme] = useState(prefs.theme);
   const [cardHistory, setCardHistory] = useState(prefs.cardHistory);
+  const [livingFiles, setLivingFiles] = useState(prefs.livingFiles);
   /** Try a theme while choosing (put back on Cancel). */
   const pickTheme = (t: Theme) => {
     setTheme(t);
@@ -42,8 +43,8 @@ export function ProfileDialog({ me, onSave, onClose }: { me: Me | null; onSave: 
         if (error) return setError(`Couldn't save your profile: ${error.message}`);
       }
     }
-    if (docsOpen !== prefs.documentsOpen || cardView !== prefs.cardView || theme !== prefs.theme || cardHistory !== prefs.cardHistory) {
-      const err = await savePrefs({ documentsOpen: docsOpen, cardView, theme, cardHistory });
+    if (docsOpen !== prefs.documentsOpen || cardView !== prefs.cardView || theme !== prefs.theme || cardHistory !== prefs.cardHistory || livingFiles !== prefs.livingFiles) {
+      const err = await savePrefs({ documentsOpen: docsOpen, cardView, theme, cardHistory, livingFiles });
       if (err) return setError(err);
     }
     onSave(next);
@@ -133,6 +134,13 @@ export function ProfileDialog({ me, onSave, onClose }: { me: Me | null; onSave: 
               <select value={cardHistory ? 'show' : 'hide'} onChange={(e) => setCardHistory(e.target.value === 'show')}>
                 <option value="hide">Hidden</option>
                 <option value="show">Shown</option>
+              </select>
+            </label>
+            <label className="pref-row">
+              <span>Files for living people</span>
+              <select value={livingFiles ? 'warn' : 'block'} onChange={(e) => setLivingFiles(e.target.value === 'warn')}>
+                <option value="block">Blocked</option>
+                <option value="warn">Ask each time</option>
               </select>
             </label>
           </fieldset>
