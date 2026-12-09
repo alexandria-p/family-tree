@@ -43,7 +43,7 @@ export function CardReadView({ person }: { person: Person }) {
     ['Maiden name', person.maidenName],
     ['Gender', gender],
     ['Born', formatDate(person.birth)],
-    ['Died', formatDate(person.death)],
+    ['Died', formatDate(person.death) || (person.deceased ? 'Yes (date unknown)' : '')],
   ];
   const family = immediateFamily(tree, person.id);
   const unionWith = (other: string) => unionsOf(tree, person.id).find((u) => otherSide(u, person.id) === other);

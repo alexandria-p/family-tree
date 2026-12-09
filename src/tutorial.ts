@@ -64,6 +64,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     body: [
       'Add photos and files under "Documents". Click one to see it larger, or "Use as profile picture".',
       'Use "+ From another person" to share one document between cards.',
+      'To keep living people safe, files can only be added once a card has a death date (or "Has died (date unknown)" ticked).',
     ],
   },
   {

@@ -68,7 +68,8 @@ export function formatDate(d: FuzzyDate | undefined): string {
 export function lifespan(p: Person): string {
   const b = formatDate(p.birth);
   const d = formatDate(p.death);
-  if (!b && !d) return '';
+  if (!b && !d) return p.deceased ? 'Deceased' : '';
+  if (b && !d && p.deceased) return `${b} – ?`;
   if (b && d) return `${b} – ${d}`;
   return b ? `b. ${b}` : `d. ${d}`;
 }

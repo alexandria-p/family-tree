@@ -326,6 +326,7 @@ const PERSON_FIELDS: [keyof Person, string][] = [
   ['gender', 'Gender'],
   ['birth', 'Birth date'],
   ['death', 'Death date'],
+  ['deceased', 'Has died (date unknown)'],
 ];
 
 const MAX = 120;

@@ -30,7 +30,9 @@ import {
   DOC_ICONS,
   docIcon,
   viewFileId,
+  hasDate,
 } from '../model';
+import { isLiving, LIVING_NO_FILES } from '../living';
 import { makeDisplayCopy, stripMetadata } from '../images';
 import { addStorageUsage, wouldOverfill } from '../storageUsage';
 import { UploadError } from '../cloud';
@@ -159,6 +161,15 @@ function CardHistorySection({ onOpen }: { onOpen: () => void }) {
         <span aria-hidden="true">🕘</span> View history <span className="view-history-arrow" aria-hidden="true">›</span>
       </button>
     </details>
+  );
+}
+
+/** Said where an upload button would be, on a living person's card. */
+function LivingNoFiles() {
+  return (
+    <p className="living-no-files small" role="note">
+      <span aria-hidden="true">🔒</span> {LIVING_NO_FILES}
+    </p>
   );
 }
 
@@ -292,6 +303,21 @@ export function DetailPanel({ personId, onClose }: { personId: string; onClose: 
             <PField k="death" label="Death date">
               <FuzzyDateInput value={p.death} onChange={(d) => up((x) => void (x.death = d))} />
             </PField>
+            {!hasDate(p.death) && (
+              <label className="check-row deceased-check">
+                <input
+                  type="checkbox"
+                  checked={!!p.deceased}
+                  onChange={(e) =>
+                    up((x) => {
+                      if (e.target.checked) x.deceased = true;
+                      else delete x.deceased;
+                    })
+                  }
+                />
+                Has died (date unknown)
+              </label>
+            )}
           </details>
 
           <FamilySection person={p} />
@@ -561,7 +587,7 @@ function JobDocs({
   const attach = (id: string) => up((j) => void (j.docIds = [...(j.docIds ?? []).filter((x) => x !== id), id]));
 
   const upload = async (files: FileList | null) => {
-    if (!files?.length) return;
+    if (!files?.length || isLiving(person)) return;
     const added = await uploadFiles([...files]);
     if (!added.length) return;
     up((j, p) => {
@@ -592,9 +618,13 @@ function JobDocs({
       )}
       {adding ? (
         <div className="job-doc-add">
-          <button className="add" onClick={() => input.current?.click()}>
-            + Upload photo or file
-          </button>
+          {isLiving(person) ? (
+            <LivingNoFiles />
+          ) : (
+            <button className="add" onClick={() => input.current?.click()}>
+              + Upload photo or file
+            </button>
+          )}
           {others.length > 0 && (
             <select
               value=""
@@ -693,7 +723,7 @@ function AttachmentsSection({ person, up }: { person: Person; up: Up }) {
   const ordered = [...groups.entries()].sort(([a], [b]) => (a === '' ? 1 : b === '' ? -1 : a.localeCompare(b)));
 
   const upload = async (files: FileList | null) => {
-    if (!files) return;
+    if (!files || isLiving(person)) return;
     const docs = await uploadFiles([...files]);
     if (input.current) input.current.value = '';
     if (!docs.length) return;
@@ -765,10 +795,13 @@ function AttachmentsSection({ person, up }: { person: Person; up: Up }) {
         </div>
       )}
       <input ref={input} className="docs-upload" type="file" multiple accept={ATTACH_ACCEPT} hidden onChange={(e) => upload(e.target.files)} />
+      {isLiving(person) && <LivingNoFiles />}
       <div className="btn-row">
-        <button className="add" onClick={() => input.current?.click()}>
-          + Upload photo or file
-        </button>
+        {!isLiving(person) && (
+          <button className="add" onClick={() => input.current?.click()}>
+            + Upload photo or file
+          </button>
+        )}
         <button
           className="add"
           onClick={() => setPending((p) => [...p, { id: uid(), name: '', date: {}, section: '', addedAt: new Date().toISOString() }])}
@@ -780,7 +813,7 @@ function AttachmentsSection({ person, up }: { person: Person; up: Up }) {
           + From another person
         </button>
       </div>
-      <p className="muted small upload-limit">Files can be up to {MAX_FILE_MB} MB each. Photos are kept at full size; a smaller copy is shown on the card.</p>
+      {!isLiving(person) && <p className="muted small upload-limit">Files can be up to {MAX_FILE_MB} MB each. Photos are kept at full size; a smaller copy is shown on the card.</p>}
     </details>
   );
 }
@@ -899,7 +932,7 @@ function DocRow({
   const [previewing, setPreviewing] = useState(false);
   // a record made without a file: attach the photo or scan once you have it, keeping its name, date and group
   const addFile = async (f: File | undefined) => {
-    if (!f) return;
+    if (!f || isLiving(person)) return;
     setAdding(true);
     try {
       const [d] = await uploadFiles([f]);
@@ -920,7 +953,7 @@ function DocRow({
   const shownUrl = useFileUrl(viewFileId(shown));
   /** Choose a replacement file: uploaded now, but only used (and the old file deleted) on Done. */
   const chooseReplacement = async (f: File | undefined) => {
-    if (!f || !draft) return;
+    if (!f || !draft || isLiving(person)) return;
     setAdding(true);
     try {
       const [d] = await uploadFiles([f]);
@@ -1054,9 +1087,11 @@ function DocRow({
               ) : (
                 <span className="muted">{doc.fileId ? `File: ${doc.fileName || 'attached'}` : 'No file uploaded yet'}</span>
               )}
-              <button type="button" className="link" disabled={adding} onClick={() => replaceInput.current?.click()}>
-                {adding ? 'Uploading…' : doc.fileId || draft.newFile ? '⇄ Replace file…' : '📎 Add file…'}
-              </button>
+              {!isLiving(person) && (
+                <button type="button" className="link" disabled={adding} onClick={() => replaceInput.current?.click()}>
+                  {adding ? 'Uploading…' : doc.fileId || draft.newFile ? '⇄ Replace file…' : '📎 Add file…'}
+                </button>
+              )}
               {shown.fileId && (
                 <button type="button" className="link" onClick={() => setPreviewing(true)}>
                   <EyeIcon /> Preview
@@ -1193,7 +1228,7 @@ function DocRow({
             <button className="link" onClick={() => setDraft(draftOf(doc))}>
               ✎ Edit
             </button>
-            {!doc.fileId && (
+            {!doc.fileId && !isLiving(person) && (
               <>
                 <button className="link" disabled={adding} onClick={() => fileInput.current?.click()} title="Attach the photo or scan of this document">
                   {adding ? 'Uploading…' : '📎 Add file'}
@@ -1666,7 +1701,7 @@ function AttachmentPicker({
   const options = photo ? photos : docs;
 
   const upload = async (file: File | undefined) => {
-    if (!file) return;
+    if (!file || isLiving(person)) return;
     const [d] = await uploadFiles([file]);
     if (!d) return;
     d.name = f.label || d.name;
@@ -1734,9 +1769,11 @@ function AttachmentPicker({
             <option value={OTHER_PERSON}>{photo ? 'Photo' : 'Document'} from another person…</option>
           </optgroup>
         </select>
-        <button className="add" onClick={() => input.current?.click()}>
-          {photo ? '+ Upload photo' : '+ Upload photo or file'}
-        </button>
+        {!isLiving(person) && (
+          <button className="add" onClick={() => input.current?.click()}>
+            {photo ? '+ Upload photo' : '+ Upload photo or file'}
+          </button>
+        )}
         <input ref={input} type="file" accept={photo ? 'image/*' : ATTACH_ACCEPT} hidden onChange={(e) => upload(e.target.files?.[0])} />
       </div>
       {linking && (

@@ -147,6 +147,9 @@ textarea { resize: vertical; }
 .panel-scroll { overflow-y: auto; padding: 4px 16px 40px; flex: 1; }
 .panel-footer { margin-top: 48px; } /* well away from the comment box and Send, so it isn't hit by mistake */
 .panel-footer > button { width: 100%; }
+.deceased-check { display: flex; align-items: center; gap: 8px; margin: -2px 0 8px; font-size: 14px; color: var(--muted); cursor: pointer; width: fit-content; }
+.deceased-check input { width: auto; margin: 0; }
+.living-no-files { margin: 8px 0 4px; padding: 8px 10px; border-radius: 8px; background: var(--tint); color: var(--muted); line-height: 1.4; }
 .danger-zone { border: 1.5px dashed #e0807a; background: #fdf0ee; border-radius: 12px; padding: 12px 14px 14px; }
 .danger-zone h4 { margin: 0 0 4px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.05em; color: #b3261e; }
 .danger-zone p { margin: 0 0 10px; color: #8c3a33; }
