@@ -14,7 +14,7 @@
     "predev:demo": "node scripts/copy-ocr-assets.mjs"
   },
   "dependencies": {
-    "@huggingface/transformers": "^3.8.1",
+    "@huggingface/transformers": "^4.3.2",
     "@supabase/supabase-js": "^2.120.0",
     "@xyflow/react": "^13.0.3",
     "idb-keyval": "^6.3.0",
@@ -28,7 +28,7 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
     "typescript": "^7.0.2",
-    "vite": "^8.4.1"
+    "vite": "^8.4.2"
   },
   "overrides": {
     "sharp": "^0.35.6",
