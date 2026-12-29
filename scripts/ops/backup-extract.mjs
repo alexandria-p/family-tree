@@ -4,15 +4,21 @@
  *
  *   node scripts/ops/backup-extract.mjs family-tree-2026-12-06.json.gz   # writes restore/<tree name>.json
  *                                                                        # (and <tree name>-chat.json)
+ *   node scripts/ops/backup-extract.mjs family-tree-2026-12-06.json.gz ~/Downloads/files
+ *       Newer backups keep photos and documents in Dropbox's "files" folder instead of inside the backup:
+ *       download that folder (Dropbox → Apps → <app> → files → Download) and give its path, so the Import
+ *       files include them. (Encrypted .age files there need decrypting first, like the backup.)
  *
  * (Encrypted .json.gz.age backups — only if BACKUP_AGE_RECIPIENT was set — need
  *  `age --decrypt -i my-backup-key.txt <file>.age > backup.json.gz` first.)
  * Runs on your own computer; the output contains everything, so delete it when you're done.
  */
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 
 const file = process.argv[2];
+const filesDir = process.argv[3]; // optional: the downloaded Dropbox "files" folder
 if (!file) {
   console.error('Usage: node scripts/ops/backup-extract.mjs <backup .json.gz or .json>');
   process.exit(1);
@@ -26,6 +32,17 @@ mkdirSync('restore', { recursive: true });
 for (const t of backup.trees) {
   const safe = (t.name || 'tree').replace(/[^\w\- ]+/g, '').trim() || 'tree';
   const path = `restore/${safe}-${t.id.slice(0, 8)}.json`;
+  // files listed in the backup (kept in Dropbox's files folder): put them in, from the downloaded folder
+  let missing = 0;
+  for (const [name, ref] of Object.entries(t.fileRefs ?? {})) {
+    const local = filesDir && join(filesDir, ref.path.replace(/^\/files\//, ''));
+    if (!local || !existsSync(local) || ref.path.endsWith('.age')) {
+      missing++;
+      continue;
+    }
+    t.export.files[name] = `data:${ref.type || 'application/octet-stream'};base64,${readFileSync(local).toString('base64')}`;
+  }
+  if (missing) console.warn(`${missing} file(s) not added: ${filesDir ? 'not found (or still encrypted) in ' + filesDir : 'give the downloaded Dropbox "files" folder as a second argument'}`);
   writeFileSync(path, JSON.stringify(t.export));
   console.log(`${path}: ${Object.keys(t.export.tree.people).length} people, ${Object.keys(t.export.files).length} files`);
   // the chat and card comments: kept for reference (Import doesn't bring them back), with authors' names

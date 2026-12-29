@@ -172,11 +172,14 @@ export async function dropbox() {
         bytes.subarray(offset),
       );
     },
-    /** Files in a folder of the app folder ('' = the top level; sub-folders are not included). */
-    async list(folder = '') {
+    /**
+     * Files in a folder of the app folder ('' = the top level). Sub-folders' files only with `recursive`.
+     * Each has name, path_lower, size, server_modified and content_hash (Dropbox's fingerprint of the bytes).
+     */
+    async list(folder = '', { recursive = false } = {}) {
       let r;
       try {
-        r = await api('files/list_folder', { path: folder });
+        r = await api('files/list_folder', { path: folder, recursive });
       } catch (e) {
         if (folder && /not_found/.test(e.message)) return []; // folder not created yet
         throw e;
@@ -189,10 +192,14 @@ export async function dropbox() {
       return out.filter((e) => e['.tag'] === 'file');
     },
     delete: (path) => api('files/delete_v2', { path }),
-    /** A file's bytes. */
-    async download(path) {
+    /** A file's bytes (null if there's no such file, with `missingOk`). */
+    async download(path, { missingOk = false } = {}) {
       const res = await fetch('https://content.dropboxapi.com/2/files/download', { method: 'POST', headers: { ...auth, 'Dropbox-API-Arg': JSON.stringify({ path }) } });
-      if (!res.ok) throw new Error(`Dropbox files/download: ${res.status} ${await res.text()}`);
+      if (!res.ok) {
+        const text = await res.text();
+        if (missingOk && res.status === 409 && /not_found/.test(text)) return null;
+        throw new Error(`Dropbox files/download: ${res.status} ${text}`);
+      }
       return Buffer.from(await res.arrayBuffer());
     },
   };
