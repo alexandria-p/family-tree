@@ -107,6 +107,8 @@ export interface Person {
   gender: Gender;
   birth: FuzzyDate;
   death: FuzzyDate;
+  /** Has died, but the date isn't known ("Has died (date unknown)"). A death date also means they have died. */
+  deceased?: boolean;
   position: { x: number; y: number };
   /** id of a DocItem (image) used as the card's profile picture */
   profileDocId?: string;

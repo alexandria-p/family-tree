@@ -30,7 +30,9 @@ import {
   DOC_ICONS,
   docIcon,
   viewFileId,
+  hasDate,
 } from '../model';
+import { chooseFiles } from '../living';
 import { makeDisplayCopy, stripMetadata } from '../images';
 import { addStorageUsage, wouldOverfill } from '../storageUsage';
 import { UploadError } from '../cloud';
@@ -292,6 +294,21 @@ export function DetailPanel({ personId, onClose }: { personId: string; onClose: 
             <PField k="death" label="Death date">
               <FuzzyDateInput value={p.death} onChange={(d) => up((x) => void (x.death = d))} />
             </PField>
+            {!hasDate(p.death) && (
+              <label className="check-row deceased-check">
+                <input
+                  type="checkbox"
+                  checked={!!p.deceased}
+                  onChange={(e) =>
+                    up((x) => {
+                      if (e.target.checked) x.deceased = true;
+                      else delete x.deceased;
+                    })
+                  }
+                />
+                Has died (date unknown)
+              </label>
+            )}
           </details>
 
           <FamilySection person={p} />
@@ -592,7 +609,7 @@ function JobDocs({
       )}
       {adding ? (
         <div className="job-doc-add">
-          <button className="add" onClick={() => input.current?.click()}>
+          <button className="add" onClick={() => chooseFiles(person, displayName(person), () => input.current?.click())}>
             + Upload photo or file
           </button>
           {others.length > 0 && (
@@ -766,7 +783,7 @@ function AttachmentsSection({ person, up }: { person: Person; up: Up }) {
       )}
       <input ref={input} className="docs-upload" type="file" multiple accept={ATTACH_ACCEPT} hidden onChange={(e) => upload(e.target.files)} />
       <div className="btn-row">
-        <button className="add" onClick={() => input.current?.click()}>
+        <button className="add" onClick={() => chooseFiles(person, displayName(person), () => input.current?.click())}>
           + Upload photo or file
         </button>
         <button
@@ -1054,7 +1071,7 @@ function DocRow({
               ) : (
                 <span className="muted">{doc.fileId ? `File: ${doc.fileName || 'attached'}` : 'No file uploaded yet'}</span>
               )}
-              <button type="button" className="link" disabled={adding} onClick={() => replaceInput.current?.click()}>
+              <button type="button" className="link" disabled={adding} onClick={() => chooseFiles(person, displayName(person), () => replaceInput.current?.click())}>
                 {adding ? 'Uploading…' : doc.fileId || draft.newFile ? '⇄ Replace file…' : '📎 Add file…'}
               </button>
               {shown.fileId && (
@@ -1195,7 +1212,7 @@ function DocRow({
             </button>
             {!doc.fileId && (
               <>
-                <button className="link" disabled={adding} onClick={() => fileInput.current?.click()} title="Attach the photo or scan of this document">
+                <button className="link" disabled={adding} onClick={() => chooseFiles(person, displayName(person), () => fileInput.current?.click())} title="Attach the photo or scan of this document">
                   {adding ? 'Uploading…' : '📎 Add file'}
                 </button>
                 <input ref={fileInput} type="file" accept={ATTACH_ACCEPT} hidden onChange={(e) => addFile(e.target.files?.[0])} />
@@ -1734,7 +1751,7 @@ function AttachmentPicker({
             <option value={OTHER_PERSON}>{photo ? 'Photo' : 'Document'} from another person…</option>
           </optgroup>
         </select>
-        <button className="add" onClick={() => input.current?.click()}>
+        <button className="add" onClick={() => chooseFiles(person, displayName(person), () => input.current?.click())}>
           {photo ? '+ Upload photo' : '+ Upload photo or file'}
         </button>
         <input ref={input} type="file" accept={photo ? 'image/*' : ATTACH_ACCEPT} hidden onChange={(e) => upload(e.target.files?.[0])} />

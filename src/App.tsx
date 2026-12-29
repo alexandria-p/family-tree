@@ -40,6 +40,7 @@ import {
 import { backupNow, exportTree, flushRetiredFiles, importTree, retireFileIds, storage } from './storage';
 import { applyDiff, applyList, diffList, diffTrees, isEmptyDiff, loadTree, saveDiff, type CloudTree } from './cloud';
 import { confirmAction, tellUser } from './components/ConfirmDialog';
+import { mayAddFiles } from './living';
 import { LocalCardsOffer } from './components/LocalCardsOffer';
 import type { EdgeRoute, ParentLink, Person, Relationship, SectionTemplate, Tree, Union } from './types';
 import { mergeCardIn } from './merge';
@@ -946,7 +947,10 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
   const createFromPhoto = async (r: ParsedRecord, photo: File | null) => {
     // the photo the card was read from goes on the card too (uploaded first, so card and photo are one undo step;
     // if it can't be uploaded, the person is told and the card is made without it)
-    const [scan] = photo ? await uploadFiles([photo]) : [];
+    // for someone still alive (no death date read from the card), only after the sensitive-documents warning
+    const name = [r.firstName, r.surname].filter(Boolean).join(' ');
+    const keepPhoto = !!photo && (await mayAddFiles(r, name));
+    const [scan] = keepPhoto ? await uploadFiles([photo]) : [];
     if (scan) scan.name = 'Original index card (photo)';
     const { jobs, sections, relatives, ...fields } = r;
     const notes = relatives.filter((x) => x.action === 'note');

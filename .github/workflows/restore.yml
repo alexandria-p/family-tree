@@ -5,6 +5,8 @@ name: Restore from backup
 #   1. Run it with "Preview" (the default): it lists the backups and shows what restoring one would change.
 #   2. Run it again with "Restore" and type RESTORE: it first backs up how things are now (Dropbox folder
 #      pre-restore, so a restore can be undone the same way), then restores, and open apps reload.
+# Photos and documents come back from Dropbox's files/ folder (each kept there once, updated nightly), so any
+# nightly, pre-deploy or pre-restore backup can be restored with its files.
 # Details: docs/SUPABASE_SETUP.md in alexandria-p/family-tree-private.
 on:
   workflow_dispatch:

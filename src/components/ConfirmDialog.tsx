@@ -8,6 +8,15 @@ export interface ConfirmOptions {
   confirmLabel?: string;
   /** Just tell the person something: one OK button, nothing to cancel. */
   notice?: boolean;
+  /** Text of the cancel button (default "Cancel"). */
+  cancelLabel?: string;
+  /** "warn": a caution, not a removal (the confirm button isn't red). */
+  tone?: 'warn';
+  /**
+   * Run straight from the confirm button's click, before the dialog closes: for something the browser only
+   * allows during a click, such as opening the file chooser.
+   */
+  onConfirm?: () => void;
 }
 
 type Pending = ConfirmOptions & { resolve: (ok: boolean) => void };
@@ -57,7 +66,7 @@ export function ConfirmHost() {
   };
   return createPortal(
     <div className="modal-backdrop confirm-backdrop" onMouseDown={(e) => e.target === e.currentTarget && done(false)}>
-      <div className="modal narrow confirm-dialog" role="alertdialog" aria-labelledby="confirm-title" onKeyDown={(e) => e.key === 'Escape' && done(false)}>
+      <div className={'modal narrow confirm-dialog' + (pending.tone ? ` ${pending.tone}` : '')} role="alertdialog" aria-labelledby="confirm-title" onKeyDown={(e) => e.key === 'Escape' && done(false)}>
         <h2 id="confirm-title">{pending.title}</h2>
         {pending.message && <p className="confirm-message">{pending.message}</p>}
         <div className="modal-actions">
@@ -69,9 +78,17 @@ export function ConfirmHost() {
           ) : (
             <>
               <button ref={cancelRef} onClick={() => done(false)}>
-                Cancel
+                {pending.cancelLabel ?? 'Cancel'}
               </button>
-              <button ref={okRef} className="danger-solid" disabled={!armed} onClick={() => done(true)}>
+              <button
+                ref={okRef}
+                className={pending.tone ? 'primary' : 'danger-solid'}
+                disabled={!armed}
+                onClick={() => {
+                  pending.onConfirm?.();
+                  done(true);
+                }}
+              >
                 {pending.confirmLabel ?? 'Remove'}
               </button>
             </>

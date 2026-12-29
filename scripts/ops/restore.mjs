@@ -11,6 +11,10 @@
  *   BACKUP_AGE_IDENTITY  the private key, only for encrypted (.age) backups
  *   + SUPABASE_URL, SUPABASE_SECRET_KEY, and DROPBOX_* to fetch from Dropbox
  *
+ * Files: older backups carry them inside; newer ones list them (fileRefs) and each is fetched from Dropbox's
+ * files/ folder (files-sync.mjs), decrypted with BACKUP_AGE_IDENTITY if it was encrypted. Only files missing
+ * from storage are put back.
+ *
  * Restoring replaces each backed-up tree's contents: rows that aren't in the backup are removed, rows that are
  * are put back as they were. Trees that aren't in the backup, and files in storage, are left alone (a file not
  * used any more is cleaned up by the nightly backup as usual). People whose sign-in account no longer exists
@@ -24,6 +28,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { env, dropbox, isBackupName, summary, supabase } from './lib.mjs';
+import { fetchFile } from './files-sync.mjs';
 
 const from = (process.env.RESTORE_FROM || 'latest').trim();
 const restoring = (process.env.RESTORE_MODE || 'preview').trim().toLowerCase().startsWith('restore');
@@ -32,6 +37,8 @@ if (restoring && process.env.RESTORE_CONFIRM?.trim() !== 'RESTORE') {
   process.exit(1);
 }
 const db = supabase();
+let filesDbx = null; // Dropbox, for files listed in the backup (fileRefs)
+let missingFiles = 0;
 const lines = [];
 const say = (s) => lines.push(s);
 
@@ -81,19 +88,22 @@ async function fromArtifacts() {
   }
 }
 
+/** Decrypt an .age backup or file with the BACKUP_AGE_IDENTITY secret. */
+function decrypt(bytes) {
+  const key = env('BACKUP_AGE_IDENTITY', { required: false });
+  if (!key) throw new Error('This backup is encrypted: add your private key as the BACKUP_AGE_IDENTITY secret (it starts with AGE-SECRET-KEY-)');
+  const dir = mkdtempSync(join(tmpdir(), 'restore-'));
+  try {
+    writeFileSync(join(dir, 'key'), key.trim() + '\n', { mode: 0o600 });
+    return execFileSync('age', ['--decrypt', '-i', join(dir, 'key')], { input: bytes, maxBuffer: 2 ** 31 });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 function open({ name, bytes }) {
   let raw = bytes;
-  if (name.endsWith('.age')) {
-    const key = env('BACKUP_AGE_IDENTITY', { required: false });
-    if (!key) throw new Error('This backup is encrypted: add your private key as the BACKUP_AGE_IDENTITY secret (it starts with AGE-SECRET-KEY-)');
-    const dir = mkdtempSync(join(tmpdir(), 'restore-'));
-    try {
-      writeFileSync(join(dir, 'key'), key.trim() + '\n', { mode: 0o600 });
-      raw = execFileSync('age', ['--decrypt', '-i', join(dir, 'key')], { input: raw, maxBuffer: 2 ** 31 });
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  }
+  if (name.endsWith('.age')) raw = decrypt(raw);
   if (raw[0] === 0x1f && raw[1] === 0x8b) raw = gunzipSync(raw);
   const backup = JSON.parse(raw.toString('utf8'));
   if (backup.format !== 'family-tree-backup' || !Array.isArray(backup.trees)) throw new Error('That file is not a family tree backup');
@@ -157,7 +167,8 @@ for (const [i, t] of backup.trees.entries()) {
   for (const tb of Object.keys(want)) now[tb] = exists ? await db.rows(tb, q).catch(() => []) : [];
   const nowMembers = exists ? await db.rows('tree_members', q) : [];
   const stored = new Set(exists ? (await db.listFiles(t.id)).map((f) => f.name) : []);
-  const filesToPut = Object.keys(t.export.files ?? {}).filter((f) => !stored.has(f));
+  // files: inside older backups; newer ones list them (fileRefs) and they're fetched from Dropbox's files/ folder
+  const filesToPut = [...new Set([...Object.keys(t.export.files ?? {}), ...Object.keys(t.fileRefs ?? {})])].filter((f) => !stored.has(f));
 
   const row = { label, exists };
   for (const tb of Object.keys(want)) {
@@ -188,9 +199,21 @@ for (const [i, t] of backup.trees.entries()) {
   }
   // files the backup's cards use (already-stored ones are the same file: ids never change)
   for (const f of filesToPut) {
-    const d = t.export.files[f];
-    const comma = d.indexOf(',');
-    await db.uploadFile(`${t.id}/${f}`, Buffer.from(d.slice(comma + 1), 'base64'), d.slice(5, d.indexOf(';')));
+    const d = t.export.files?.[f];
+    if (d) {
+      const comma = d.indexOf(',');
+      await db.uploadFile(`${t.id}/${f}`, Buffer.from(d.slice(comma + 1), 'base64'), d.slice(5, d.indexOf(';')));
+      continue;
+    }
+    const ref = t.fileRefs[f];
+    try {
+      filesDbx ??= await dropbox();
+      if (!filesDbx) throw new Error('Dropbox is not set up (DROPBOX_* secrets)');
+      await db.uploadFile(`${t.id}/${f}`, await fetchFile(filesDbx, ref, decrypt), ref.type || 'application/octet-stream');
+    } catch (e) {
+      missingFiles++;
+      console.warn(`could not put a file back from Dropbox (${String(e.message).slice(0, 160)})`);
+    }
   }
   // every row as it was, then remove the ones the backup doesn't have
   for (const [tb, rows] of Object.entries(want)) {
@@ -223,6 +246,10 @@ if (restoring) {
 }
 
 // ---- 4. report (counts only)
+if (missingFiles) {
+  warnings.push(`${missingFiles} file(s) couldn't be fetched from Dropbox's files folder — their cards are back, but those photos/documents are missing`);
+  process.exitCode = 1;
+}
 const others = (await db.rows('trees')).filter((t) => !backup.trees.some((b) => b.id === t.id)).length;
 const fmt = (c) => {
   const what = [c.added && `${c.added} back`, c.changed && `${c.changed} changed back`, c.removed && `${c.removed} removed`].filter(Boolean);

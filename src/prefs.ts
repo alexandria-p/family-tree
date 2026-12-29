@@ -71,6 +71,9 @@ export async function savePrefs(patch: Partial<Prefs>): Promise<string | null> {
   return error ? `Couldn't save your preferences: ${error.message}` : null;
 }
 
+/** The preferences now (outside React). */
+export const getPrefs = (): Prefs => current;
+
 export function usePrefs(): Prefs {
   return useSyncExternalStore(
     (l) => {

@@ -27,6 +27,10 @@ jobs:
   backup:
     if: ${{ !inputs.skip_backup }}
     runs-on: ubuntu-latest
+    # never at the same time as the nightly backup (both update Dropbox's files folder)
+    concurrency:
+      group: backup
+      cancel-in-progress: false
     environment: Production # secrets live here; only the main branch may use them
     timeout-minutes: 60
     permissions:

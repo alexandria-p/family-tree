@@ -2,8 +2,9 @@
 /**
  * Nightly backup (run by .github/workflows/backup.yml).
  *
- * 1. Reads every tree from Supabase (people, relationships, templates, recycle bin, members, profiles) and downloads
- *    every file from the private bucket.
+ * 1. Reads every tree from Supabase (people, relationships, templates, recycle bin, members, profiles). Files
+ *    (photos and documents) are copied once each to Dropbox's files/ folder, only when new or changed
+ *    (files-sync.mjs); the backup lists them. Without Dropbox they go inside the backup.
  * 2. Builds one JSON file. Each tree inside it is in the app's own Export format, so it can be restored
  *    with the app's Import (see scripts/ops/backup-extract.mjs).
  * 3. gzips it (family-tree-YYYY-MM-DD.json.gz). Optional: if BACKUP_AGE_RECIPIENT (an age public key) is
@@ -25,6 +26,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { BACKUP_PREFIX, BACKUP_SUFFIX, backupsToPrune, isBackupName, dropbox, output, summary, supabase } from './lib.mjs';
+import { FILES_FOLDER, syncFiles } from './files-sync.mjs';
 
 const started = new Date();
 // 'pre-deploy' (before each deploy) or 'pre-restore' (before a restore from a backup): a copy of how things are,
@@ -37,11 +39,15 @@ const db = supabase();
 const recipient = (process.env.BACKUP_AGE_RECIPIENT || '').trim(); // optional
 if (recipient && !/^age1[0-9a-z]{20,}$/.test(recipient)) throw new Error('BACKUP_AGE_RECIPIENT should be an age public key (starts with age1…)');
 
+// Dropbox (if set up): files are kept there once each (files-sync.mjs) instead of inside every backup
+const dbx = await dropbox();
+
 // ---- 1. read everything
 const trees = await db.rows('trees');
 const profiles = await db.rows('profiles');
 const out = { format: 'family-tree-backup', version: 1, createdAt: started.toISOString(), profiles, trees: [] };
 const totals = { trees: trees.length, people: 0, relationships: 0, templates: 0, chat: 0, files: 0, fileBytes: 0, missingFiles: 0 };
+const fileSizes = new Map(); // "<tree>/<file>" → bytes, as storage lists them
 const fileUse = []; // per tree: files in this backup, and every string the tree's data contains
 
 /** Every string anywhere in a value (file ids are stored as strings in documents; scanning all of them means a
@@ -72,7 +78,10 @@ for (const t of trees) {
     db.rows('change_log', q).catch(orEmpty),
   ]);
   const files = {};
-  for (const f of await db.listFiles(t.id)) {
+  const listed = await db.listFiles(t.id);
+  for (const f of listed) fileSizes.set(`${t.id}/${f.name}`, f.metadata?.size ?? 0);
+  // without Dropbox (backup kept as a GitHub artifact) the files go inside the backup, as before
+  for (const f of dbx ? [] : listed) {
     try {
       const { bytes, type } = await db.download(`${t.id}/${f.name}`);
       files[f.name] = `data:${type};base64,${bytes.toString('base64')}`;
@@ -83,7 +92,7 @@ for (const t of trees) {
       console.warn(`could not download a file (${e.message.slice(0, 120)})`);
     }
   }
-  fileUse.push({ tree: t.id, people: people.length, files: Object.keys(files), used: strings([people, rels, tpls, bin].map((rows) => rows.map((r) => r.data))) });
+  fileUse.push({ tree: t.id, people: people.length, files: listed.map((f) => f.name), used: strings([people, rels, tpls, bin].map((rows) => rows.map((r) => r.data))) });
   totals.people += people.length;
   totals.relationships += rels.length;
   totals.templates += tpls.length;
@@ -115,6 +124,17 @@ for (const t of trees) {
   });
 }
 
+// ---- 1b. files: copied to Dropbox's files/ folder (new or changed ones only); the backup lists them
+let fileSync = null;
+if (dbx) {
+  fileSync = await syncFiles({ db, dbx, trees, recipient, now: started });
+  for (const t of out.trees) t.fileRefs = fileSync.refs[t.id] ?? {};
+  out.filesFolder = FILES_FOLDER;
+  totals.files = fileSync.stats.files;
+  totals.fileBytes = fileSync.stats.bytes;
+  totals.missingFiles = fileSync.stats.failed;
+}
+
 // ---- 2-3. compress (+ encrypt if a key is set)
 const json = Buffer.from(JSON.stringify(out));
 const gz = gzipSync(json, { level: 9 });
@@ -125,7 +145,6 @@ const stamp = preDeploy
 const name = `${BACKUP_PREFIX}${stamp}${BACKUP_SUFFIX}${recipient ? '.age' : ''}`;
 
 // ---- 4. upload
-const dbx = await dropbox();
 let destination;
 let pruned = [];
 if (dbx) {
@@ -193,14 +212,16 @@ if (!preDeploy) {
         const path = `${u.tree}/${f}`;
         unusedNow.add(path);
         const since = known.get(path);
-        if (since && started - since >= ORPHAN_MIN_AGE) toDelete.push(path);
+        // with Dropbox, only once its copy is safely in the files folder (a failed copy is retried tomorrow)
+        const copied = !fileSync || !!fileSync.refs[u.tree]?.[f];
+        if (since && started - since >= ORPHAN_MIN_AGE && copied) toDelete.push(path);
         else if (!since) {
           await db.upsert('orphan_files', { path, first_seen: started.toISOString() });
           cleanup.noted++;
         }
       }
     }
-    const sizes = new Map(out.trees.flatMap((t) => Object.entries(t.export.files).map(([f, d]) => [`${t.id}/${f}`, Math.floor((d.length - d.indexOf(',') - 1) * 0.75)])));
+    const sizes = fileSizes;
     if (toDelete.length) {
       await db.deleteFiles(toDelete);
       cleanup.deleted = toDelete.length;
@@ -219,7 +240,7 @@ if (!preDeploy) {
 }
 
 // ---- 6. heartbeat
-const details = { file: name, bytes: body.length, encrypted: !!recipient, destination, ...totals, unusedDeleted: cleanup.deleted, unusedNoted: cleanup.noted, seconds: Math.round((Date.now() - started) / 1000) };
+const details = { file: name, bytes: body.length, encrypted: !!recipient, destination, ...totals, filesAdded: fileSync?.stats.added ?? 0, filesReplaced: fileSync?.stats.replaced ?? 0, unusedDeleted: cleanup.deleted, unusedNoted: cleanup.noted, seconds: Math.round((Date.now() - started) / 1000) };
 await db.upsert('heartbeat', { source: KIND ? `${KIND}-backup` : 'nightly-backup', last_run: new Date().toISOString(), details });
 
 const mb = (n) => (n / 1048576).toFixed(1) + ' MB';
@@ -235,7 +256,11 @@ summary(
     `| Relationships | ${totals.relationships} |`,
     `| Templates | ${totals.templates} |`,
     `| Chat messages & comments | ${totals.chat} |`,
-    `| Files | ${totals.files} (${mb(totals.fileBytes)})${totals.missingFiles ? ` — ⚠️ ${totals.missingFiles} could not be downloaded` : ''} |`,
+    fileSync
+      ? `| Files | ${totals.files} (${mb(totals.fileBytes)}) in Dropbox's files folder: ${fileSync.stats.added} new, ${fileSync.stats.replaced} changed, ${fileSync.stats.unchanged} already there${totals.missingFiles ? ` — ⚠️ ${totals.missingFiles} could not be copied` : ''} |`
+      : `| Files | ${totals.files} (${mb(totals.fileBytes)}) inside the backup${totals.missingFiles ? ` — ⚠️ ${totals.missingFiles} could not be downloaded` : ''} |`,
+    fileSync?.stats.removedNoted ? `| Files no longer used | ${fileSync.stats.removedNoted} (their Dropbox copies are kept over a year, for older backups) |` : '',
+    fileSync?.stats.removedDeleted ? `| Old file copies deleted from Dropbox | ${fileSync.stats.removedDeleted} (no kept backup needs them) |` : '',
     `| Backup size | ${mb(body.length)}${recipient ? ' (encrypted)' : ''} |`,
     pruned.length ? `| Old backups removed | ${pruned.length} |` : '',
     cleanup.deleted ? `| Unused files deleted | ${cleanup.deleted} (${mb(cleanup.deletedBytes)}) — they are in earlier backups |` : '',

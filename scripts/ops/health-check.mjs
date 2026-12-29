@@ -15,6 +15,7 @@
  */
 import tls from 'node:tls';
 import { dropbox, isBackupName, env, summary, supabase } from './lib.mjs';
+import { MANIFEST } from './files-sync.mjs';
 
 const problems = [];
 const lines = [];
@@ -60,6 +61,7 @@ if (site) {
 let db;
 let counts = {};
 let previous = {};
+const storedFiles = []; // "<tree>/<file>" and when it was uploaded, to check Dropbox has a copy
 try {
   db = supabase();
   const beats = Object.fromEntries((await db.rows('heartbeat')).map((h) => [h.source, h]));
@@ -70,8 +72,12 @@ try {
     counts[t.id] = {
       people: await db.count('people', q),
       relationships: await db.count('relationships', q),
-      files: (await db.listFiles(t.id)).length,
+      files: 0,
     };
+    for (const f of await db.listFiles(t.id)) {
+      counts[t.id].files++;
+      storedFiles.push({ key: `${t.id}/${f.name}`, at: new Date(f.created_at ?? f.updated_at ?? 0) });
+    }
   }
   ok(`Supabase reachable; ${trees.length} tree(s)`);
   if (!trees.length) warn('No trees yet — nothing to compare (fine while you are setting up)');
@@ -105,15 +111,27 @@ try {
     const files = (await dbx.list()).filter((f) => isBackupName(f.name));
     files.sort((a, b) => b.server_modified.localeCompare(a.server_modified));
     const latest = files[0];
+    // photos and documents are kept once each in the files/ folder (files-sync.mjs), listed in manifest.json
+    const raw = await dbx.download(MANIFEST, { missingOk: true });
+    const manifest = raw ? JSON.parse(raw.toString('utf8')) : null;
+    const filesSince = manifest?.createdAt ? new Date(manifest.createdAt) : null;
     if (!latest) bad('No backups found in Dropbox');
     else {
       const age = (Date.now() - new Date(latest.server_modified)) / HOURS;
       const prev = files[1];
       if (age > 26) bad(`Newest Dropbox backup is ${Math.floor(age)} hours old`);
       else if (latest.size < 200) bad(`Newest Dropbox backup is only ${latest.size} bytes`);
-      else if (prev && latest.size < prev.size * 0.5) bad(`Newest Dropbox backup is less than half the size of the one before (${latest.size} vs ${prev.size} bytes)`);
+      // (backups made before files moved to the files folder held every file too, so were much bigger)
+      else if (prev && latest.size < prev.size * 0.5 && !(filesSince && new Date(prev.server_modified) < filesSince)) bad(`Newest Dropbox backup is less than half the size of the one before (${latest.size} vs ${prev.size} bytes)`);
       else ok(`Dropbox: ${files.length} backups, newest ${age.toFixed(1)} h old (${(latest.size / 1048576).toFixed(1)} MB)`);
     }
+    if (manifest) {
+      // every file uploaded over a day ago should have its copy by now (the backup runs nightly)
+      const due = storedFiles.filter((f) => Date.now() - f.at > 26 * HOURS);
+      const missing = due.filter((f) => !manifest.files?.[f.key] || manifest.files[f.key].removedAt);
+      if (missing.length) bad(`${missing.length} of ${due.length} photos/documents uploaded over a day ago have no copy in Dropbox's files folder yet`);
+      else ok(`Dropbox files folder: all ${storedFiles.length} photos/documents have a copy${storedFiles.length > due.length ? ` (${storedFiles.length - due.length} uploaded today are copied tonight)` : ''}`);
+    } else if (storedFiles.length && latest) warn("Dropbox has no files folder yet: it's made by the next nightly backup");
   } else warn('Dropbox not set up — backups are kept as GitHub artifacts for 14 days only');
 } catch (e) {
   bad(`Dropbox check failed: ${e.message}`);
