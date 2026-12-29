@@ -947,7 +947,7 @@ function Board({ initial, cloud, initialUnsaved }: AppProps) {
   const createFromPhoto = async (r: ParsedRecord, photo: File | null) => {
     // the photo the card was read from goes on the card too (uploaded first, so card and photo are one undo step;
     // if it can't be uploaded, the person is told and the card is made without it)
-    // not for someone still alive (no death date read from the card), unless they allow it and accept the warning
+    // for someone still alive (no death date read from the card), only after the sensitive-documents warning
     const name = [r.firstName, r.surname].filter(Boolean).join(' ');
     const keepPhoto = !!photo && (await mayAddFiles(r, name));
     const [scan] = keepPhoto ? await uploadFiles([photo]) : [];

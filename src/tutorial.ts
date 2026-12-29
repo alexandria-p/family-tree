@@ -64,7 +64,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
     body: [
       'Add photos and files under "Documents". Click one to see it larger, or "Use as profile picture".',
       'Use "+ From another person" to share one document between cards.',
-      'To keep living people safe, files need a death date on the card (or "Has died (date unknown)" ticked). You can allow them, with a warning each time, in your Preferences.',
+      'For someone still alive (no death date, and "Has died (date unknown)" not ticked), uploading asks you first to keep sensitive documents such as birth certificates and licences off the tree.',
     ],
   },
   {

@@ -14,12 +14,10 @@ export interface Prefs {
   theme: Theme;
   /** Show the History section on index cards (default: no). Board history is always in the Advanced menu. */
   cardHistory: boolean;
-  /** Let me add files to living people's cards, after a warning each time (default: no, they're blocked). */
-  livingFiles: boolean;
 }
 export type Theme = 'light' | 'dark' | 'system';
 
-const DEFAULTS: Prefs = { documentsOpen: true, cardView: 'edit', theme: 'light', cardHistory: false, livingFiles: false };
+const DEFAULTS: Prefs = { documentsOpen: true, cardView: 'edit', theme: 'light', cardHistory: false };
 const KEY = 'ft-prefs';
 
 let current: Prefs = read();

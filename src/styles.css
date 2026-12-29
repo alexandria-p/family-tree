@@ -149,11 +149,6 @@ textarea { resize: vertical; }
 .panel-footer > button { width: 100%; }
 .deceased-check { display: flex; align-items: center; gap: 8px; margin: -2px 0 8px; font-size: 14px; color: var(--muted); cursor: pointer; width: fit-content; }
 .deceased-check input { width: auto; margin: 0; }
-.living-no-files.warn { background: #fff4e5; color: #8a4b08; }
-html[data-theme='dark'] .living-no-files.warn { background: #3a2c17; color: #f2c68a; }
-.confirm-ack { display: flex; gap: 10px; align-items: flex-start; margin: 4px 0 14px; padding: 10px 12px; border-radius: 8px; background: var(--tint); cursor: pointer; line-height: 1.4; }
-.confirm-ack input { width: auto; margin: 3px 0 0; flex: none; }
-.living-no-files { margin: 8px 0 4px; padding: 8px 10px; border-radius: 8px; background: var(--tint); color: var(--muted); line-height: 1.4; }
 .danger-zone { border: 1.5px dashed #e0807a; background: #fdf0ee; border-radius: 12px; padding: 12px 14px 14px; }
 .danger-zone h4 { margin: 0 0 4px; font-size: 13px; text-transform: uppercase; letter-spacing: 0.05em; color: #b3261e; }
 .danger-zone p { margin: 0 0 10px; color: #8c3a33; }
@@ -535,6 +530,13 @@ button, .chip, summary, a { touch-action: manipulation; } /* no double-tap zoom 
 .confirm-backdrop { z-index: 300; }
 .confirm-dialog .confirm-message { margin: 0; color: #5c4b3b; line-height: 1.5; white-space: pre-line; }
 .confirm-dialog .modal-actions .spacer { flex: 1; }
+/* a caution (e.g. uploading for a living person): amber, and two long answers side by side or stacked */
+.confirm-dialog.warn h2::before { content: '⚠ '; color: #b5650d; }
+.confirm-dialog.warn .confirm-message { padding: 10px 12px; border-radius: 8px; background: #fff4e5; color: #5c3a0d; }
+html[data-theme='dark'] .confirm-dialog.warn .confirm-message { background: #3a2c17; color: #f2d6ad; }
+.confirm-dialog.warn .modal-actions { flex-wrap: wrap; justify-content: flex-end; }
+.confirm-dialog.warn .modal-actions .spacer { display: none; }
+.confirm-dialog.warn .modal-actions button { flex: 1 1 auto; white-space: normal; }
 button.danger-solid { background: #c92a2a; color: #fff; border: 1px solid #c92a2a; border-radius: 8px; padding: 8px 14px; font: inherit; cursor: pointer; }
 button.danger-solid:hover { background: #a61e1e; }
 button.danger-solid:disabled { opacity: 0.55; cursor: default; background: #c92a2a; transition: opacity 0.2s; }

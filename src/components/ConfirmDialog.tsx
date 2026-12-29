@@ -8,8 +8,15 @@ export interface ConfirmOptions {
   confirmLabel?: string;
   /** Just tell the person something: one OK button, nothing to cancel. */
   notice?: boolean;
-  /** A checkbox that must be ticked before the confirm button works ("I understand…"). */
-  acknowledge?: string;
+  /** Text of the cancel button (default "Cancel"). */
+  cancelLabel?: string;
+  /** "warn": a caution, not a removal (the confirm button isn't red). */
+  tone?: 'warn';
+  /**
+   * Run straight from the confirm button's click, before the dialog closes: for something the browser only
+   * allows during a click, such as opening the file chooser.
+   */
+  onConfirm?: () => void;
 }
 
 type Pending = ConfirmOptions & { resolve: (ok: boolean) => void };
@@ -40,7 +47,6 @@ export function ConfirmHost() {
   const cancelRef = useRef<HTMLButtonElement>(null);
   // the red button only works after a moment (a second tap or click meant for what was there before)
   const [armed, setArmed] = useState(false);
-  const [acked, setAcked] = useState(false);
   useEffect(() => {
     show = setPending;
     return () => void (show = null);
@@ -50,7 +56,6 @@ export function ConfirmHost() {
   useEffect(() => {
     (cancelRef.current ?? okRef.current)?.focus();
     setArmed(false);
-    setAcked(false);
     const t = setTimeout(() => setArmed(true), 500);
     return () => clearTimeout(t);
   }, [pending]);
@@ -61,15 +66,9 @@ export function ConfirmHost() {
   };
   return createPortal(
     <div className="modal-backdrop confirm-backdrop" onMouseDown={(e) => e.target === e.currentTarget && done(false)}>
-      <div className="modal narrow confirm-dialog" role="alertdialog" aria-labelledby="confirm-title" onKeyDown={(e) => e.key === 'Escape' && done(false)}>
+      <div className={'modal narrow confirm-dialog' + (pending.tone ? ` ${pending.tone}` : '')} role="alertdialog" aria-labelledby="confirm-title" onKeyDown={(e) => e.key === 'Escape' && done(false)}>
         <h2 id="confirm-title">{pending.title}</h2>
         {pending.message && <p className="confirm-message">{pending.message}</p>}
-        {pending.acknowledge && (
-          <label className="confirm-ack">
-            <input type="checkbox" checked={acked} onChange={(e) => setAcked(e.target.checked)} />
-            <span>{pending.acknowledge}</span>
-          </label>
-        )}
         <div className="modal-actions">
           <span className="spacer" />
           {pending.notice ? (
@@ -79,9 +78,17 @@ export function ConfirmHost() {
           ) : (
             <>
               <button ref={cancelRef} onClick={() => done(false)}>
-                Cancel
+                {pending.cancelLabel ?? 'Cancel'}
               </button>
-              <button ref={okRef} className="danger-solid" disabled={!armed || (!!pending.acknowledge && !acked)} onClick={() => done(true)}>
+              <button
+                ref={okRef}
+                className={pending.tone ? 'primary' : 'danger-solid'}
+                disabled={!armed}
+                onClick={() => {
+                  pending.onConfirm?.();
+                  done(true);
+                }}
+              >
                 {pending.confirmLabel ?? 'Remove'}
               </button>
             </>
