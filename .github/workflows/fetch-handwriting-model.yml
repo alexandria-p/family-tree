@@ -26,7 +26,7 @@ jobs:
       REVISION: main
       DEST: public/trocr/Xenova/trocr-small-handwritten
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Download the model files
         run: |
           set -euo pipefail
